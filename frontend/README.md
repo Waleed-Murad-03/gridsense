@@ -1,32 +1,28 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The one React website for the whole team: React, TypeScript, Vite and Tailwind CSS.
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+    cd frontend
+    npm install
+    npm run dev
 
-## React Compiler
+Then open http://localhost:5173
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Our theme
 
-## Expanding the Oxlint configuration
+We use the Esyasoft colours, defined once in `src/index.css`. Use these Tailwind classes instead of picking your own colours:
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+| Use | Class |
+|---|---|
+| Brand green (buttons, highlights) | `bg-esy-green`, `text-esy-green` |
+| Dark headings / dark sections | `text-esy-dark`, `bg-esy-dark` |
+| Body text / muted text | `text-esy-text`, `text-esy-muted` |
+| Page background / borders | `bg-esy-background`, `border-esy-border` |
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+Ready-made styles: `card`, `btn-primary`, `btn-secondary`, `chip`, `eyebrow`, `container-page`.
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Where your screen goes
+
+Put your screen inside `src/features/<your-folder>/`, for example `src/features/deep-learning/`.
