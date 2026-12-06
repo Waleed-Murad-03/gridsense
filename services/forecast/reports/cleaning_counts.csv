@@ -1,0 +1,46 @@
+step,dataset,action,rows
+0 read,load,raw rows,182619
+0 read,weather,raw rows,60297
+1 timestamps,load,converted from ISO with +05:30,91374
+1 timestamps,load,kept as UTC (ISO with Z),45674
+1 timestamps,load,converted from dd/mm/yyyy (IST),45571
+1 timestamps,load,converted from yyyy-mm-dd HH:MM (IST),0
+1 timestamps,load,quarantined: bad_timestamp,0
+1 timestamps,load,quarantined: not_on_hour,0
+1 timestamps,weather,converted from ISO with +05:30,0
+1 timestamps,weather,kept as UTC (ISO with Z),0
+1 timestamps,weather,converted from dd/mm/yyyy (IST),0
+1 timestamps,weather,converted from yyyy-mm-dd HH:MM (IST),60297
+1 timestamps,weather,quarantined: bad_timestamp,0
+1 timestamps,weather,quarantined: not_on_hour,0
+2 units,load,quarantined: not_numeric,0
+2 units,load,quarantined: unknown_unit,0
+2 units,load,"MW converted to kW (x 1,000)",4315
+2 units,weather,quarantined: not_numeric,0
+2 units,weather,quarantined: unknown_unit,0
+2 units,weather,F converted to C,2168
+3 mislabelled C,weather,"labelled C but really F, converted to C",30
+4 duplicates,load,duplicate groups where copies disagree,0
+4 duplicates,load,quarantined: duplicate,546
+4 duplicates,weather,duplicate groups where copies disagree,0
+4 duplicates,weather,quarantined: duplicate,180
+5 negative / above limit,load,quarantined: negative_value,90
+5 negative / above limit,load,quarantined: above_limit,92
+6 above rated,load,quarantined: unknown_feeder,0
+6 above rated,load,quarantined: above_rated,90
+check,load,raw rows = kept + quarantined,1
+check,weather,raw rows = kept + quarantined,1
+7 gaps,load,rows outside the data period (dropped from timeline),0
+7 gaps,load,hours on full timeline,184032
+7 gaps,load,missing hours before filling,2231
+7 gaps,load,"filled by interpolation (1-2 h gaps), is_estimated=True",2110
+7 gaps,load,left empty (gap > 2 h or at the edges),121
+7 gaps,load,longest gap left empty (hours),120
+7 gaps,weather,rows outside the data period (dropped from timeline),0
+7 gaps,weather,hours on full timeline,61344
+7 gaps,weather,missing hours before filling,1227
+7 gaps,weather,"filled by interpolation (1-2 h gaps), is_estimated=True",1227
+7 gaps,weather,left empty (gap > 2 h or at the edges),0
+7 gaps,weather,longest gap left empty (hours),0
+8 outage zeros (check only),load,zero loads kept inside outage windows,159
+8 outage zeros (check only),load,zero loads outside outage windows,0
