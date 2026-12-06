@@ -42,5 +42,9 @@ check,weather,raw rows = kept + quarantined,1
 7 gaps,weather,"filled by interpolation (1-2 h gaps), is_estimated=True",1227
 7 gaps,weather,left empty (gap > 2 h or at the edges),0
 7 gaps,weather,longest gap left empty (hours),0
-8 outage zeros (check only),load,zero loads kept inside outage windows,159
-8 outage zeros (check only),load,zero loads outside outage windows,0
+8 outage flags,load,outage hours in outage_events.csv,218
+8 outage flags,load,hours flagged is_outage,218
+8 outage flags,load,hours flagged is_planned_outage,40
+8 outage flags,load,zero loads inside outages (kept as is),159
+8 outage flags,load,zero loads outside outages,0
+8 outage flags,load,outage hours with empty load,0

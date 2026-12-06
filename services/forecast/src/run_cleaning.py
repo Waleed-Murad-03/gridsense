@@ -4,7 +4,7 @@ Usage (from services/forecast, with the venv active):
     python src/run_cleaning.py
 
 Reads data/raw (never changes it) and writes to data/processed/forecast:
-    clean_load.csv     feeder_id, ts_start, load_kw, is_estimated
+    clean_load.csv     feeder_id, ts_start, load_kw, is_estimated, is_outage, is_planned_outage
     clean_weather.csv  zone, ts_start, temp_c, humidity_pct, is_estimated
     quarantine.csv     source_file, row_number, reason, raw_row
 and the per-step counts to services/forecast/reports/cleaning_counts.csv.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from cleaning import (Log, check_outage_zeros, fill_short_gaps, fix_load_units,
+from cleaning import (Log, add_outage_flags, fill_short_gaps, fix_load_units,
                       fix_mislabelled_celsius, fix_timestamps, fix_weather_units,
                       quarantine_above_rated, quarantine_impossible_load, read_raw,
                       remove_duplicates)
@@ -23,7 +23,7 @@ RAW = REPO / "data" / "raw"
 OUT = REPO / "data" / "processed" / "forecast"
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 
-LOAD_COLUMNS = ["feeder_id", "ts_start", "load_kw", "is_estimated"]
+LOAD_COLUMNS = ["feeder_id", "ts_start", "load_kw", "is_estimated", "is_outage", "is_planned_outage"]
 WEATHER_COLUMNS = ["zone", "ts_start", "temp_c", "humidity_pct", "is_estimated"]
 
 
@@ -60,7 +60,7 @@ def main(save=True):
 
     load = fill_short_gaps(load, log, "feeder_id", ["load_kw"], "load")
     weather = fill_short_gaps(weather, log, "zone", ["temp_c", "humidity_pct"], "weather")
-    load = check_outage_zeros(load, outages, log)
+    load = add_outage_flags(load, outages, log)
 
     load = load[LOAD_COLUMNS].round({"load_kw": 4})
     weather = weather[WEATHER_COLUMNS].round({"temp_c": 4, "humidity_pct": 4})

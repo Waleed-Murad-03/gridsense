@@ -209,22 +209,42 @@ def fill_short_gaps(df, log, key, value_cols, dataset):
 
 
 def outage_hours(outages):
-    """Every (feeder_id, ts_start) hour touched by an outage. Outage times are IST."""
+    """Every (feeder_id, ts_start) hour touched by an outage, including the final
+    partial hour. Outage times are IST and are converted to UTC here.
+
+    is_planned is True if any outage covering that hour is planned maintenance.
+    """
     rows = []
     for o in outages.itertuples():
         start = pd.Timestamp(o.start_ts, tz=LOCAL_TZ).floor("h")
         end = pd.Timestamp(o.end_ts, tz=LOCAL_TZ)
         for t in pd.date_range(start, end - pd.Timedelta(seconds=1), freq="h"):
-            rows.append((o.feeder_id, t.tz_convert("UTC")))
-    return pd.DataFrame(rows, columns=["feeder_id", "ts_start"]).drop_duplicates()
+            rows.append((o.feeder_id, t.tz_convert("UTC"), str(o.planned).strip() == "1"))
+    hrs = pd.DataFrame(rows, columns=["feeder_id", "ts_start", "is_planned"])
+    return hrs.groupby(["feeder_id", "ts_start"], as_index=False)["is_planned"].any()
 
 
-def check_outage_zeros(load, outages, log):
-    """Step 8: count zero loads inside and outside outage windows. Changes nothing."""
-    step = "8 outage zeros (check only)"
-    hrs = outage_hours(outages).assign(in_outage=True)
-    zeros = load[load["load_kw"] == 0].merge(hrs, on=["feeder_id", "ts_start"], how="left")
-    inside = zeros["in_outage"].fillna(False).astype(bool)
-    log.count(step, "load", "zero loads kept inside outage windows", inside.sum())
-    log.count(step, "load", "zero loads outside outage windows", (~inside).sum())
+def add_outage_flags(load, outages, log):
+    """Step 8: mark outage hours. Load values are NOT changed (zeros in outages are real).
+
+    is_outage          True for every hour inside any outage (incl. the final partial hour)
+    is_planned_outage  True when that outage is planned maintenance
+    Rule (reports/outage_rule.md): outage target hours are masked from training and scoring.
+    """
+    step = "8 outage flags"
+    hrs = outage_hours(outages)
+    n_before = len(load)
+    load = load.merge(hrs, on=["feeder_id", "ts_start"], how="left")
+    assert len(load) == n_before, "outage join changed the row count"
+    load["is_outage"] = load["is_planned"].notna()
+    load["is_planned_outage"] = load["is_planned"].fillna(False).astype(bool)
+    load = load.drop(columns="is_planned")
+
+    log.count(step, "load", "outage hours in outage_events.csv", len(hrs))
+    log.count(step, "load", "hours flagged is_outage", load["is_outage"].sum())
+    log.count(step, "load", "hours flagged is_planned_outage", load["is_planned_outage"].sum())
+    zeros = load["load_kw"] == 0
+    log.count(step, "load", "zero loads inside outages (kept as is)", (zeros & load["is_outage"]).sum())
+    log.count(step, "load", "zero loads outside outages", (zeros & ~load["is_outage"]).sum())
+    log.count(step, "load", "outage hours with empty load", (load["is_outage"] & load["load_kw"].isna()).sum())
     return load
