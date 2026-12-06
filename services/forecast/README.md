@@ -13,12 +13,13 @@ This service forecasts the next 24 hours of load (kW) for feeders F01–F12.
 | Path | What |
 |---|---|
 | `src/` | Data, training and evaluation code (the order to run it is below) |
-| `app/` | The FastAPI forecast service (see "Run the forecast API" below) |
-| `tests/` | `test_no_leakage.py` (leak check), `test_predict.py` (predict function), `test_api.py` (API) |
+| `app/` | The FastAPI forecast service (see "Run the forecast API" below) and the batch job `app/jobs/run_forecast.py` |
+| `tests/` | `test_no_leakage.py` (leak check), `test_predict.py` (predict function), `test_api.py` (API), `test_batch.py` (batch job) |
 | `reports/` | Write-ups (`*.md`), `figures/` (charts), `results/` (score tables) |
 | `models/` | Saved models. **Not in git** (created by training) |
 | `mlflow.db`, `mlruns/` | Local MLflow tracking. **Not in git** |
 | `../../data/processed/forecast/` | Cleaned data, forecast table, scaler and windows (in git, small) |
+| `../../data/processed/forecast/forecasts/` | Output of the batch job. **Not in git** (generated) |
 
 **Rules this folder follows**
 - `data/raw` is only read, never changed.
@@ -230,9 +231,67 @@ Example answer (shortened):
 ### Test the service
 
 ```powershell
-pytest                    # all tests: leak check, predict function and API (about 25 s)
-pytest tests/test_api.py  # only the API tests
+pytest                      # all tests: leak check, predict function, API and batch job (about 2 min)
+pytest tests/test_api.py    # only the API tests
+pytest tests/test_batch.py  # only the batch job tests
 ```
+
+## Batch forecast job
+
+The job does what the brief's flow A, step 4 asks: it reads recent history and writes **24 hourly forecasts per feeder, with the model version**, into the `forecasts` table (`contracts/tables.sql`). The database is not ready yet, so the rows go to a file for now.
+
+### What it writes
+
+One row per feeder and forecast hour: `feeder_id`, `target_ts` (start of the hour, UTC), `predicted_kw` (kW), `model_version`, `created_at` (UTC).
+- 12 feeders × 24 hours = **288 rows per run**.
+- The key is **feeder + target hour + model version**, the table's primary key.
+- **Running twice is safe.** An existing row with the same value is left alone, including its `created_at`. If the value changed, the row is replaced. Rows are never duplicated.
+- **Model versions sit side by side.** A different model version for the same hour gets its own rows.
+- **Missing data:** a feeder with missing data is skipped and reported, never guessed or filled with zero. The other feeders are still written.
+
+It uses the same model, data access and forecast code as the API, so the stored values equal what the API and `predict_next_24h` return.
+
+### Run it
+
+From `services/forecast`, with the venv active:
+
+```powershell
+python -m app.jobs.run_forecast                                  # time = FORECAST_AS_OF, else the latest midnight with weather
+python -m app.jobs.run_forecast --as-of 2024-09-30T00:00+05:30   # a chosen forecast time
+python -m app.jobs.run_forecast --output C:	emporecasts.csv    # another file
+```
+
+Default output: `data/processed/forecast/forecasts/forecasts.csv`. It uses the same settings as the API (`FORECAST_MODEL_VERSION`, `FORECAST_DATA_DIR`, `FORECAST_AS_OF`, ...).
+
+The log line at the end gives the model version, forecast time, and rows written, skipped and failed:
+
+```
+forecast batch: model_version=lstm-v1-full forecast_time=2024-09-29T18:30:00+00:00 (= 2024-09-30 00:00 IST)
+  feeders=12/12 rows_written=288 (inserted=288, replaced=0) rows_skipped_unchanged=0 feeders_failed=0
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Every feeder was written (or was already there, unchanged) |
+| 1 | At least one feeder failed; its reason is in the log; the others were written |
+| 2 | The job could not start (model, data or settings unusable); nothing was written |
+
+### How Platform would schedule it
+
+- **When:** once a day at **00:00 India time** (18:30 UTC the day before), because the model forecasts from midnight India time. Example cron, with the scheduler in UTC: `30 18 * * *`.
+- **Command:** `python -m app.jobs.run_forecast --as-of <today 00:00+05:30>`. Pass the time explicitly, so a late or repeated run forecasts the right day.
+- **Wait for data:** run it after the data pipeline has loaded the previous day's load and tomorrow's weather. Otherwise feeders fail with "look-back has empty hours", and that is intended.
+- **Retries:** safe to retry (same key, no duplicates). Alert on exit status 1 or 2.
+
+### When PostgreSQL replaces the file store
+
+Only the store changes. The job, the forecast code and the tests of the forecast logic stay the same.
+1. Add a `PostgresForecastStore` in `app/repositories/forecast_store.py` with the same `upsert` and `read`. `upsert` uses `INSERT ... ON CONFLICT (feeder_id, target_ts, model_version) DO UPDATE SET predicted_kw = EXCLUDED.predicted_kw, created_at = EXCLUDED.created_at WHERE forecasts.predicted_kw IS DISTINCT FROM EXCLUDED.predicted_kw` (the query is written out at the top of that file).
+2. In `run_forecast.main`, choose the store from a setting (for example `FORECAST_STORE_URL`) instead of the file path. The connection string comes from the environment, never the repository.
+3. Insert all rows of a run in one transaction, so a run is all or nothing, as the file store is now.
+4. Add the database driver to `requirements.txt` (ask before installing).
+5. Later, the API can read forecasts from the table instead of running the model per request.
+
 
 ## Model versions
 
