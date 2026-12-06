@@ -1,10 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/client";
-import { SUMMARY, makeAccuracy } from "../test/utils";
+import { SUMMARY, makeAccuracy, makeActuals, makeForecast } from "../test/utils";
 import { AccuracyCards, WindowToggle } from "./AccuracyCards";
+import { DayErrorCard } from "./DayErrorCard";
+import { ForecastChart } from "./ForecastChart";
 import { FeederSelector } from "./FeederSelector";
 import { ErrorState, LoadingState } from "./QueryState";
 import { SummaryStrip } from "./SummaryStrip";
@@ -102,5 +104,58 @@ describe("SummaryStrip", () => {
     render(<SummaryStrip summary={summary} selected="F02" onSelect={() => {}} />);
     expect(screen.getByRole("status")).toHaveTextContent("No forecast for F01");
     expect(screen.getByRole("status")).toHaveTextContent("look-back has empty hours");
+  });
+});
+
+describe("ForecastChart with actual load", () => {
+  const forecast = makeForecast();
+
+  it("draws the actual line solid with a gap for a missing hour, never a zero", () => {
+    const actuals = makeActuals("F01", { 23: { actual_kw: null } }).points;
+    render(<ForecastChart points={forecast.points} actuals={actuals} modelVersion="lstm-v1-full" />);
+    expect(screen.getByText("Actual load, measured (solid)")).toBeInTheDocument();
+    expect(screen.getByText(/Forecast \(dashed\)/)).toBeInTheDocument();
+    expect(screen.getByText(/No measurement for 1 hour \(23:00 IST\): left as a gap/)).toBeInTheDocument();
+    const cells = screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[2].textContent);
+    expect(cells[23]).toBe("missing");
+    expect(cells).not.toContain("0.0");
+    // jsdom does not lay out the SVG, so the drawn gap is checked in the browser; here: the data has null, not 0
+  });
+
+  it("marks outage hours with a legend entry, a note and the table", () => {
+    const actuals = makeActuals("F01", { 11: { actual_kw: 0, is_outage: true }, 12: { actual_kw: 0, is_outage: true } }).points;
+    render(<ForecastChart points={forecast.points} actuals={actuals} modelVersion="lstm-v1-full" />);
+    expect(screen.getByText("Outage (not normal demand)")).toBeInTheDocument();
+    expect(screen.getByText(/Outage hours: 11:00–12:00 IST \(hatched\)/)).toBeInTheDocument();
+    const cells = screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[2].textContent);
+    expect(cells[11]).toBe("0.0 (outage)");                                            // real zero, kept and flagged
+  });
+
+  it("says when there are no outage hours, and when actual load is not loaded", () => {
+    const { unmount } = render(<ForecastChart points={forecast.points} actuals={makeActuals().points} modelVersion="v" />);
+    expect(screen.getByText(/Outage \(not normal demand\): none in this window/)).toBeInTheDocument();
+    unmount();
+    render(<ForecastChart points={forecast.points} modelVersion="v" />);
+    expect(screen.getByText("Actual load (solid): not shown")).toBeInTheDocument();
+    expect(screen.getAllByText("not loaded")).toHaveLength(24);
+  });
+});
+
+describe("DayErrorCard", () => {
+  it("shows WAPE, the biggest miss, the hours counted and that it is one day only", () => {
+    render(<DayErrorCard modelVersion="lstm-v1-full" error={{
+      hours: 22, excludedMissing: 1, excludedOutage: 1, wape: 4.56,
+      biggestMiss: { hour: "19:00", ts: "x", forecast_kw: 45.4, actual_kw: 42.8, diff_kw: 2.6 },
+    }} />);
+    expect(screen.getByText("4.6 %")).toBeInTheDocument();
+    expect(screen.getByText("2.6 kW")).toBeInTheDocument();
+    expect(screen.getByText(/at 19:00 IST: forecast 45.4 kW, actual 42.8 kW \(too high\)/)).toBeInTheDocument();
+    expect(screen.getByText("left out: 1 missing hour, 1 outage hour")).toBeInTheDocument();
+    expect(screen.getByText(/This is one day, so it is not the model's overall accuracy/)).toBeInTheDocument();
+  });
+
+  it("says so when nothing can be compared", () => {
+    render(<DayErrorCard modelVersion="v" error={{ hours: 0, excludedMissing: 24, excludedOutage: 0, wape: null, biggestMiss: null }} />);
+    expect(screen.getByText(/No hours can be compared yet/)).toBeInTheDocument();
   });
 });
