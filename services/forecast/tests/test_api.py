@@ -219,3 +219,112 @@ def test_ready_fails_clearly_without_the_model():
 def test_production_needs_a_real_secret():
     with pytest.raises(SettingsError):
         Settings.from_env({"FORECAST_ENV": "production"})
+
+
+# ---------- actuals (measured load for the forecast hours) ----------
+
+ACTUALS = f"{FORECAST}/actuals"
+PROCESSED = "../../data/processed/forecast/forecast_table.csv.gz"
+
+
+@pytest.fixture(scope="module")
+def processed():
+    """The processed table read independently of the service, to check values against."""
+    t = pd.read_csv(PROCESSED, usecols=["feeder_id", "ts_start", "load_kw", "is_outage", "load_is_estimated"])
+    t["ts_start"] = pd.to_datetime(t["ts_start"], utc=True)
+    return t
+
+
+@pytest.fixture
+def as_of(client):
+    """Temporarily move the forecast time (the whole module shares one app)."""
+    original = client.app.state.as_of
+
+    def move(ts):
+        client.app.state.as_of = pd.Timestamp(ts)
+    yield move
+    client.app.state.as_of = original
+
+
+def test_actuals_need_a_token_and_the_operator_role(client):
+    assert_error(client.get(ACTUALS), 401, "missing_token")
+    for role in ["planner", "engineer", "admin"]:
+        assert_error(client.get(ACTUALS, headers=auth(role)), 403, "forbidden")
+    assert client.get(ACTUALS, headers=auth("operator")).status_code == 200
+
+
+def test_actuals_unknown_feeder_gives_404(client):
+    for path in ["/api/v1/forecast/F99/actuals", "/api/v1/forecast/f06/actuals"]:
+        assert_error(client.get(path, headers=auth()), 404, "feeder_not_found")
+
+
+def test_actuals_bad_horizon_is_refused(client):
+    for h in [0, 25, -3, "abc"]:
+        assert_error(client.get(f"{ACTUALS}?horizon={h}", headers=auth()), 422, "validation_error")
+    assert len(client.get(f"{ACTUALS}?horizon=6", headers=auth()).json()["points"]) == 6
+
+
+def test_actuals_have_24_hourly_points_lined_up_with_the_forecast(client):
+    body = client.get(ACTUALS, headers=auth()).json()
+    assert set(body) == {"feeder_id", "as_of", "points", "note"} and body["feeder_id"] == "F06"
+    assert len(body["points"]) == 24
+    assert all(set(p) == {"target_ts", "actual_kw", "is_outage", "is_estimated"} for p in body["points"])
+    assert all(p["target_ts"].endswith("Z") for p in body["points"])                    # UTC
+    forecast = client.get(FORECAST, headers=auth()).json()
+    assert body["as_of"] == forecast["as_of"] == "2024-09-29T18:30:00Z"                 # 30 Sep 00:00 IST
+    assert [p["target_ts"] for p in body["points"]] == [p["target_ts"] for p in forecast["points"]]
+    assert "data/processed/forecast" in body["note"]
+
+
+def test_actuals_match_the_processed_data_exactly(client, processed):
+    start = client.app.state.as_of
+    for feeder in ["F02", "F04", "F06"]:
+        body = client.get(f"/api/v1/forecast/{feeder}/actuals", headers=auth()).json()
+        want = processed[(processed.feeder_id == feeder) & (processed.ts_start >= start)
+                         & (processed.ts_start < start + pd.Timedelta(hours=24))].sort_values("ts_start")
+        assert len(want) == 24
+        assert pd.to_datetime([p["target_ts"] for p in body["points"]], utc=True).equals(pd.DatetimeIndex(want.ts_start))
+        for p, (_, row) in zip(body["points"], want.iterrows()):
+            assert p["actual_kw"] == (None if pd.isna(row.load_kw) else row.load_kw)       # no rounding, no filling
+            assert p["is_outage"] == bool(row.is_outage) and p["is_estimated"] == bool(row.load_is_estimated)
+    f04 = client.get("/api/v1/forecast/F04/actuals", headers=auth()).json()["points"]
+    assert sum(p["is_estimated"] for p in f04) == 1                                     # estimated hour is flagged
+
+
+def test_actuals_missing_hour_is_null_never_zero(client):
+    points = client.get("/api/v1/forecast/F02/actuals", headers=auth()).json()["points"]
+    last = points[-1]
+    assert last["target_ts"] == "2024-09-30T17:30:00Z"                                  # 23:00 IST on 30 Sep
+    assert last["actual_kw"] is None and last["is_outage"] is False
+    assert all(p["actual_kw"] is not None for p in points[:-1])
+
+
+def test_actuals_flag_outage_hours(client, as_of):
+    as_of("2023-07-21T18:30:00Z")                                                       # 22 Jul 2023 00:00 IST
+    points = {p["target_ts"]: p for p in client.get("/api/v1/forecast/F01/actuals", headers=auth()).json()["points"]}
+    outage = [ts for ts, p in points.items() if p["is_outage"]]
+    assert outage == ["2023-07-22T11:30:00Z", "2023-07-22T12:30:00Z", "2023-07-22T13:30:00Z"]
+    assert points["2023-07-22T11:30:00Z"]["actual_kw"] == 0.0                           # real zero, kept and flagged
+
+
+def test_actuals_hours_without_data_are_null(client, as_of):
+    as_of("2024-09-30T06:30:00Z")                                                       # window runs past the data
+    points = client.get(ACTUALS, headers=auth()).json()["points"]
+    assert all(p["actual_kw"] is not None for p in points[:12])
+    assert all(p["actual_kw"] is None and p["is_outage"] is None and p["is_estimated"] is None for p in points[12:])
+
+
+def test_actuals_unreadable_data_gives_503(client):
+    repo = client.app.state.repository
+    original = repo.measured_load
+
+    def broken(*args, **kwargs):
+        raise OSError("database is down")
+
+    repo.measured_load = broken
+    try:
+        r = client.get(ACTUALS, headers=auth())
+        assert_error(r, 503, "actuals_unavailable")
+        assert "F06" in r.json()["message"] and "database is down" not in r.json()["message"]   # no internals
+    finally:
+        repo.measured_load = original
