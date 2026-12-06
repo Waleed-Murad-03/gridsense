@@ -258,7 +258,7 @@ From `services/forecast`, with the venv active:
 ```powershell
 python -m app.jobs.run_forecast                                  # time = FORECAST_AS_OF, else the latest midnight with weather
 python -m app.jobs.run_forecast --as-of 2024-09-30T00:00+05:30   # a chosen forecast time
-python -m app.jobs.run_forecast --output C:	emporecasts.csv    # another file
+python -m app.jobs.run_forecast --output out/forecasts.csv          # another file
 ```
 
 Default output: `data/processed/forecast/forecasts/forecasts.csv`. It uses the same settings as the API (`FORECAST_MODEL_VERSION`, `FORECAST_DATA_DIR`, `FORECAST_AS_OF`, ...).
