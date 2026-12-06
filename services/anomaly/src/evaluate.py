@@ -251,7 +251,8 @@ def top_false_positives(
         raise ValueError("ranked_scores must contain meter_id, score, and rank")
     outcomes = labels[["meter_id", "outcome"]].copy()
     outcomes["meter_id"] = outcomes["meter_id"].astype(str)
-    result = ranked_scores.merge(
+    ranked = ranked_scores.drop(columns=["category"], errors="ignore")
+    result = ranked.merge(
         features[["meter_id", "category", "no_consumption"]],
         on="meter_id",
         how="left",

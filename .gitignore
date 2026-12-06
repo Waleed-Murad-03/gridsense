@@ -8,6 +8,8 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+*.egg-info/
+services/anomaly/mlruns/
 
 # Node
 node_modules/

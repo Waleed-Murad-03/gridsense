@@ -1,0 +1,21 @@
+meter_id,category,rank,score,label_status,no_consumption,baseline_reasons
+M000337,commercial,1,0.9988888888888888,never_inspected,False,feeder_corr:-10.0σ; night_day_ratio_weekend:+10.0σ
+M000019,household,2,0.9952504317789291,never_inspected,True,zero_share:+10.0σ; zero_streak_max:+10.0σ
+M000498,industrial,3,0.9947916666666666,never_inspected,False,temp_sensitivity:+5.9σ; peer_z:+5.4σ
+M000026,household,5,0.9935233160621761,never_inspected,True,zero_share:+10.0σ; zero_streak_max:+10.0σ
+M000441,household,6,0.9935233160621761,false_positive,False,week_change:+10.0σ; step_stat:-10.0σ
+M000213,household,7,0.9905008635578584,never_inspected,False,load_factor:+10.0σ; night_day_ratio_weekend:+8.0σ
+M000547,household,10,0.9857512953367875,never_inspected,False,week_change:+10.0σ; step_stat:-10.0σ
+M000284,household,14,0.9766839378238341,false_positive,False,step_stat:+10.0σ; load_factor:-10.0σ
+M000521,household,15,0.9740932642487046,false_positive,False,step_stat:+10.0σ; load_factor:-7.6σ
+M000359,industrial,16,0.9739583333333334,never_inspected,True,silent_days:+10.0σ; night_day_ratio_weekend:-1.8σ
+M000423,household,17,0.9715025906735751,never_inspected,False,load_factor:+7.2σ; step_stat:+5.4σ
+M000009,household,18,0.9689119170984455,never_inspected,False,temp_sensitivity:+8.2σ; peer_z:+5.9σ
+M000409,commercial,19,0.9666666666666668,no_issue,True,silent_days:+10.0σ; peer_z:+2.9σ
+M000259,commercial,20,0.9666666666666667,no_issue,True,silent_days:+10.0σ; feeder_corr:-9.9σ
+M000094,household,21,0.9645941278065631,never_inspected,False,step_stat:-10.0σ; load_factor:-10.0σ
+M000414,household,22,0.9602763385146805,never_inspected,True,silent_days:+10.0σ; temp_sensitivity:+3.0σ
+M000189,industrial,23,0.9583333333333334,never_inspected,False,feeder_corr:-7.0σ; night_day_ratio_weekend:+2.0σ
+M000492,household,24,0.957685664939551,never_inspected,False,temp_sensitivity:+6.4σ; peer_z:+4.0σ
+M000186,household,26,0.9507772020725388,never_inspected,True,silent_days:+10.0σ; feeder_corr:+0.9σ
+M000257,household,27,0.9490500863557858,no_issue,False,peer_z:+5.1σ; mean_kwh:+5.1σ
