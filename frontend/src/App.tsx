@@ -1,12 +1,17 @@
+import ForecastPage from "./features/forecast/ForecastPage";
+
 const modules = [
   { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
   { name: "Anomaly detection", owner: "Sreedevi", folder: "services/anomaly" },
-  { name: "Load forecasting", owner: "Diya", folder: "services/forecast" },
+  { name: "Load forecasting", owner: "Diya", folder: "services/forecast", link: "/forecast" },
   { name: "Knowledge assistant", owner: "Lorenzo", folder: "services/knowledge" },
   { name: "Operations agent", owner: "Waleed", folder: "services/agent" },
 ];
 
 function App() {
+  // No router yet: the forecast screen lives at /forecast.
+  if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
+
   return (
     <div className="min-h-screen">
       <header className="bg-esy-dark grid-motif">
@@ -27,6 +32,7 @@ function App() {
               <span className="chip">{m.folder}/</span>
               <h3 className="mt-3 text-lg font-semibold">{m.name}</h3>
               <p className="mt-1 text-sm text-esy-muted">Owner: {m.owner}</p>
+              {m.link && <a href={m.link} className="btn-primary mt-4">Open Forecast Explorer</a>}
             </div>
           ))}
         </div>
