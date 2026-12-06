@@ -3,7 +3,7 @@
 Routes and the inference service only use the ForecastDataRepository interface below.
 Today ProcessedFileRepository reads data/processed/forecast/forecast_table.csv.gz; later a
 PostgreSQL version (clean_load, weather and holidays tables in contracts/tables.sql) can
-implement the same three methods without any change to the routes.
+implement the same methods without any change to the routes.
 """
 from pathlib import Path
 from typing import Protocol
@@ -29,6 +29,14 @@ class ForecastDataRepository(Protocol):
         """Rows from forecast_time - lookback to forecast_time + horizon (UTC, hourly):
         load, outage and estimate flags BEFORE forecast_time only (empty after it), and
         temperature + calendar for all rows. Missing hours are left missing, never filled."""
+
+    def measured_load(self, feeder_id: str, start: pd.Timestamp, hours: int) -> pd.DataFrame:
+        """Measured load for `hours` hours from `start` (UTC): exactly one row per hour with
+        ts_start, load_kw, is_outage and load_is_estimated. An hour with no value keeps load_kw
+        missing (never zero); an hour with no row at all has every field missing (None)."""
+
+    def source_description(self) -> str:
+        """Where measured load comes from, in a few words (shown to users)."""
 
 
 class ProcessedFileRepository:
@@ -71,3 +79,17 @@ class ProcessedFileRepository:
         for c in ["is_outage", "load_is_estimated"]:
             rows[c] = rows[c].astype(object).where(~future, None)
         return rows.reset_index()
+
+    def measured_load(self, feeder_id, start, hours):
+        g = self._by_feeder.get(feeder_id)
+        if g is None:
+            raise KeyError(feeder_id)
+        index = pd.date_range(pd.Timestamp(start).tz_convert("UTC"), periods=hours, freq="h", name="ts_start")
+        rows = g.reindex(index)[PAST_ONLY]                  # hours with no row come back missing
+        rows["load_kw"] = rows["load_kw"].astype(float)
+        for c in ["is_outage", "load_is_estimated"]:
+            rows[c] = rows[c].astype(object).where(rows[c].notna(), None)
+        return rows.reset_index()
+
+    def source_description(self) -> str:
+        return "cleaned meter data (data/processed/forecast/forecast_table.csv.gz)"
