@@ -1,16 +1,19 @@
 """GridSense forecast service.
 
-Run (from services/forecast, with the venv active):
-    uvicorn app.main:app --port 8001
+Run (from services/forecast, with the venv active; see README.md):
+    uvicorn app.main:app --port 8001 --env-file .env
 """
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api import system
+from app.api.v1 import forecast
 from app.core import errors
 from app.core.settings import Settings
 from app.repositories.forecast_data import ProcessedFileRepository
+from app.services.accuracy import AccuracyService
 from app.services.inference import ForecastService, resolve_as_of
 
 log = logging.getLogger("forecast.api")
@@ -29,6 +32,7 @@ def _load(app: FastAPI, name: str, loader):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Runs once at startup: the model and data are loaded here, never per request."""
     settings: Settings = app.state.settings
     app.state.load_errors = {}
     if settings.uses_dev_secret:
@@ -41,20 +45,21 @@ async def lifespan(app: FastAPI):
     if app.state.as_of is not None:
         log.info("forecast time (as of) = %s UTC = %s India time", app.state.as_of,
                  app.state.as_of.tz_convert("Asia/Kolkata"))
+    _load(app, "accuracy", lambda: AccuracyService.build(settings))
     yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    app = FastAPI(title="GridSense Forecast API", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="GridSense Forecast API", version="1.0.0", lifespan=lifespan,
+                  description="Day-ahead feeder load forecasts (LSTM). Contract: contracts/api/forecast.yaml")
     app.state.settings = settings
     app.state.load_errors = {}
+    for name in ("forecaster", "repository", "as_of", "accuracy"):
+        setattr(app.state, name, None)
     errors.install(app)
-
-    @app.get("/health", summary="Liveness")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
-
+    app.include_router(system.router)
+    app.include_router(forecast.router)
     return app
 
 
