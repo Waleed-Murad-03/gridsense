@@ -116,6 +116,64 @@ paths:
         schema:
           type: string
         description: ''
+  /api/v1/forecast/{feeder_id}/actuals:
+    get:
+      summary: Measured load for the hours the forecast covers
+      description: 'Roles: operator. Additive. The same hours as /api/v1/forecast/{feeder_id}
+        (starting at the forecast time as_of), so forecast and actual line up. Missing hours are
+        null, never filled with zero; outage hours are flagged (their low load is real).'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Actuals'
+        '401':
+          description: No or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown feeder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Measured load cannot be read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: feeder_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: horizon
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 24
+          default: 24
+        description: hours from as_of, the same as the forecast route
   /health:
     get:
       summary: Liveness
@@ -179,6 +237,44 @@ components:
         baselines:
           type: object
         model_version: *id001
+    ActualPoint:
+      type: object
+      required:
+      - target_ts
+      - actual_kw
+      - is_outage
+      - is_estimated
+      properties:
+        target_ts: *id003
+        actual_kw:
+          type: number
+          nullable: true
+          description: measured load in kW; null when the hour is missing (never zero-filled)
+        is_outage:
+          type: boolean
+          nullable: true
+          description: true inside an outage (the low or zero load is real); null when there is no row
+        is_estimated:
+          type: boolean
+          nullable: true
+          description: true when the cleaned value was estimated; null when there is no row
+    Actuals:
+      type: object
+      required:
+      - feeder_id
+      - as_of
+      - points
+      - note
+      properties:
+        feeder_id: *id001
+        as_of: *id003
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActualPoint'
+        note:
+          type: string
+          description: where the measured load comes from
     Error:
       type: object
       required:
