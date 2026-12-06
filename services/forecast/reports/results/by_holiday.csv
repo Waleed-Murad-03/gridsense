@@ -11,3 +11,7 @@ baseline_ridge,validation,non_holiday,4.5409
 baseline_ridge,validation,holiday,19.4133
 baseline_ridge,test,non_holiday,4.4137
 baseline_ridge,test,holiday,16.0134
+lstm_final,validation,non_holiday,3.334
+lstm_final,validation,holiday,3.1081
+lstm_final,test,non_holiday,3.394
+lstm_final,test,holiday,3.2076
