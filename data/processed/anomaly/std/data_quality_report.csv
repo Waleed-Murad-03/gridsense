@@ -1,0 +1,14 @@
+table,rule,rows,detail
+meter_readings,raw rows read,3889146,from 9 files
+meter_readings,distinct raw meter IDs -> after strip+upper,1798,-> 600 (all in meters.csv)
+meter_readings,rows in Wh (divided by 1000),195324,| meters in Wh: 30
+meter_readings,"rows with quality E (kept, is_estimated = True)",19606,
+meter_readings,"empty values (kept empty, never zero)",3817,
+meter_readings,duplicate rows removed (older copy; keep last),11633,
+meter_readings,negative values set aside,763,(raw rows with a negative value: 765)
+meter_readings,above_limit (1.5 x sanctioned_kw) set aside,1867,(raw rows above that limit: 1874; above the team page's 1.0 x: 2085)
+feeder_load,raw rows read,182619,"| MW rows converted x1000: 4,315 | empty: 0"
+feeder_load,duplicate rows removed (older copy; keep last),546,
+feeder_load,negative values set aside,90,(raw rows with a negative value: 90)
+feeder_load,above_limit (above the feeder's rated_kw) set aside,182,"(raw rows above rated_kw: 182; above the team page's 1,000 kW: 92)"
+weather,raw rows read,60297,"| Fahrenheit rows converted: 2,168 | zones: ['Z1', 'Z2', 'Z3', 'Z4']"
