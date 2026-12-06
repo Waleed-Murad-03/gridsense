@@ -4,13 +4,13 @@ Our team's capstone: one control-room system for an electricity company, built i
 
 | Folder | Module | Owner |
 |---|---|---|
-| `platform/` | Platform and MLOps | Waleed |
-| `agent/` | Operations Agent | Waleed |
-| `rag/` | Knowledge assistant (RAG) | Lorenzo |
-| `deep-learning/` | Demand forecasting (DL) | Diya |
-| `machine-learning/` | Anomaly detection (ML) | Sreedevi |
+| `services/platform/` | Platform and MLOps | Waleed |
+| `services/agent/` | Operations Agent | Waleed |
+| `services/knowledge/` | Knowledge assistant (RAG) | Lorenzo |
+| `services/forecast/` | Load forecasting (DL) | Diya |
+| `services/anomaly/` | Anomaly detection (ML) | Sreedevi |
 | `frontend/` | The shared React website | Everyone |
-| `data/` | All data files | Everyone |
+| `data/` | All data files (raw data from the trainers is in `data/raw/`) | Everyone |
 
 ## How we work
 

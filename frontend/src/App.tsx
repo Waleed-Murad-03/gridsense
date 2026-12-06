@@ -1,9 +1,9 @@
 const modules = [
-  { name: "Platform and MLOps", owner: "Waleed", folder: "platform" },
-  { name: "Anomaly detection", owner: "Sreedevi", folder: "machine-learning" },
-  { name: "Demand forecasting", owner: "Diya", folder: "deep-learning" },
-  { name: "Knowledge assistant", owner: "Lorenzo", folder: "rag" },
-  { name: "Operations agent", owner: "Waleed", folder: "agent" },
+  { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
+  { name: "Anomaly detection", owner: "Sreedevi", folder: "services/anomaly" },
+  { name: "Load forecasting", owner: "Diya", folder: "services/forecast" },
+  { name: "Knowledge assistant", owner: "Lorenzo", folder: "services/knowledge" },
+  { name: "Operations agent", owner: "Waleed", folder: "services/agent" },
 ];
 
 function App() {

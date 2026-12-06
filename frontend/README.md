@@ -25,4 +25,6 @@ Ready-made styles: `card`, `btn-primary`, `btn-secondary`, `chip`, `eyebrow`, `c
 
 ## Where your screen goes
 
-Put your screen inside `src/features/<your-folder>/`, for example `src/features/deep-learning/`.
+Put your screen inside `src/features/<your-folder>/`, for example `src/features/forecast/`.
+
+The folders are: `platform`, `agent`, `knowledge`, `forecast`, `anomaly`.

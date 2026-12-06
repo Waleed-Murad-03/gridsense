@@ -1,6 +1,6 @@
 # Good luck, Diya! You got this. Let's get it done 💪
 
-**Your module:** Demand forecasting (DL)
+**Your module:** Load forecasting (DL)
 
 This folder is your playground. Organise it however you like.
 
