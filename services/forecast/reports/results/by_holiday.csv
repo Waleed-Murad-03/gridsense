@@ -1,0 +1,5 @@
+model,split,day_type,wape
+baseline_yesterday,validation,non_holiday,10.1908
+baseline_yesterday,validation,holiday,83.8101
+baseline_yesterday,test,non_holiday,9.7159
+baseline_yesterday,test,holiday,82.3744
