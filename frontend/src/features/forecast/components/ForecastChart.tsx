@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import type { Point } from "../api/types";
-import { formatIstHour } from "../lib/time";
+import { toChartRows } from "../lib/chartRows";
 
 // Esyasoft tokens from src/index.css, used as CSS variables (SVG strokes accept them).
 const GREEN = "var(--color-esy-green)";
@@ -15,16 +15,6 @@ interface Props {
   modelVersion: string;
   /** Extra chart layers (for example the peak marker). */
   children?: ReactNode;
-}
-
-export interface ChartRow {
-  hour: string;
-  ts: string;
-  forecast_kw: number;
-}
-
-export function toChartRows(points: Point[]): ChartRow[] {
-  return points.map((p) => ({ hour: formatIstHour(p.target_ts), ts: p.target_ts, forecast_kw: p.predicted_kw }));
 }
 
 /** 24-hour forecast in kW against India-time hours. */

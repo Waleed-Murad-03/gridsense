@@ -1,4 +1,5 @@
 import type { ForecastSummary } from "../api/types";
+import { DegradedNotice } from "./QueryState";
 import { formatIstDate, formatIstHour, istDateOf } from "../lib/time";
 
 interface Props {
@@ -55,11 +56,12 @@ export function SummaryStrip({ summary, selected, onSelect }: Props) {
         </table>
       </div>
       {unavailable.length > 0 && (
-        <div role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <strong>No forecast for {unavailable.map((u) => u.feeder_id).join(", ")}.</strong> The service did not guess these:
-          <ul className="mt-1 list-disc pl-5">
-            {unavailable.map((u) => <li key={u.feeder_id}>{u.feeder_id}: {u.reason}</li>)}
-          </ul>
+        <div className="mt-3">
+          <DegradedNotice title={`No forecast for ${unavailable.map((u) => u.feeder_id).join(", ")}: the service did not guess these.`}>
+            <ul className="list-disc pl-5">
+              {unavailable.map((u) => <li key={u.feeder_id}>{u.feeder_id}: {u.reason}</li>)}
+            </ul>
+          </DegradedNotice>
         </div>
       )}
     </div>
