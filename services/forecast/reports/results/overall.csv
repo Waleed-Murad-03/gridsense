@@ -1,3 +1,5 @@
 model,split,wape,mae_kw,rmse_kw,hours,masked_outage_hours
 baseline_yesterday,validation,11.1489,7.6686,14.4709,26198,10
 baseline_yesterday,test,10.6404,7.1048,13.153,26174,34
+baseline_last_week,validation,7.5681,5.2056,11.6784,26198,10
+baseline_last_week,test,6.5359,4.3641,9.1698,26174,34

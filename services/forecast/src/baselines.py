@@ -24,7 +24,13 @@ def baseline_yesterday():
     return report("baseline_yesterday", {"rule": "copy load 24 h earlier", "lag_hours": 24}, preds)
 
 
-BASELINES = {"yesterday": baseline_yesterday}
+def baseline_last_week():
+    """Baseline 2: each target hour copies the load 168 hours (one week) earlier."""
+    preds = {s: load_windows(s)["X_past"][:, 0:24, LOAD] for s in SPLITS}
+    return report("baseline_last_week", {"rule": "copy load 168 h earlier", "lag_hours": 168}, preds)
+
+
+BASELINES = {"yesterday": baseline_yesterday, "last_week": baseline_last_week}
 
 if __name__ == "__main__":
     names = list(BASELINES) if sys.argv[1:] == ["all"] else sys.argv[1:]
