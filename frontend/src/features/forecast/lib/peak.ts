@@ -22,5 +22,5 @@ export function findPeak(points: readonly Point[]): Peak | null {
 }
 
 export function peakLabel(peak: Peak): string {
-  return `Peak ${formatIstHour(peak.target_ts)} IST · ${peak.predicted_kw.toFixed(1)} kW`;
+  return `Forecast peak ${formatIstHour(peak.target_ts)} IST · ${peak.predicted_kw.toFixed(1)} kW`;
 }

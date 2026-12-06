@@ -24,7 +24,7 @@ describe("findPeak", () => {
     expect(findPeak([pt(1, Number.NaN)])).toBeNull();
   });
   it("labels the peak in India time with kW", () => {
-    expect(peakLabel({ index: 0, target_ts: "2024-09-30T12:30:00Z", predicted_kw: 55.106 })).toBe("Peak 18:00 IST · 55.1 kW");
+    expect(peakLabel({ index: 0, target_ts: "2024-09-30T12:30:00Z", predicted_kw: 55.106 })).toBe("Forecast peak 18:00 IST · 55.1 kW");
   });
 });
 
