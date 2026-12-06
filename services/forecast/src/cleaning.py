@@ -141,3 +141,14 @@ def remove_duplicates(df, log, key, value, dataset):
                  .groupby([key, "ts_start"])[value].nunique().gt(1).sum())
     log.count("4 duplicates", dataset, "duplicate groups where copies disagree", differing)
     return log.quarantine(df, earlier_copy, "duplicate", "4 duplicates", dataset)
+
+
+ABOVE_LIMIT_KW = 1000.0  # docs/data-rules.md: normal feeders run at about 26 to 151 kW
+
+
+def quarantine_impossible_load(df, log):
+    """Step 5: negative loads (impossible) and loads above 1,000 kW (suspicious)."""
+    step = "5 negative / above limit"
+    df = log.quarantine(df, df["load_kw"] < 0, "negative_value", step, "load")
+    df = log.quarantine(df, df["load_kw"] > ABOVE_LIMIT_KW, "above_limit", step, "load")
+    return df
