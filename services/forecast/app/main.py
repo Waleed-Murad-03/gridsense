@@ -10,7 +10,8 @@ from fastapi import FastAPI
 
 from app.core import errors
 from app.core.settings import Settings
-from app.services.inference import ForecastService
+from app.repositories.forecast_data import ProcessedFileRepository
+from app.services.inference import ForecastService, resolve_as_of
 
 log = logging.getLogger("forecast.api")
 
@@ -33,6 +34,13 @@ async def lifespan(app: FastAPI):
     if settings.uses_dev_secret:
         log.warning("using the development JWT secret: local use only (set FORECAST_JWT_SECRET)")
     _load(app, "forecaster", lambda: ForecastService.load(settings))
+    _load(app, "repository", lambda: ProcessedFileRepository(settings.data_dir))
+    app.state.as_of = None
+    if app.state.forecaster and app.state.repository:
+        _load(app, "as_of", lambda: resolve_as_of(settings.as_of, app.state.repository, app.state.forecaster))
+    if app.state.as_of is not None:
+        log.info("forecast time (as of) = %s UTC = %s India time", app.state.as_of,
+                 app.state.as_of.tz_convert("Asia/Kolkata"))
     yield
 
 
