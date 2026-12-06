@@ -184,6 +184,7 @@ $pl = python -m app.core.auth --role planner --minutes 120
 | `GET /api/v1/forecast/{feeder_id}?horizon=1..24` | operator | `curl.exe -H "Authorization: Bearer $op" "http://127.0.0.1:8001/api/v1/forecast/F06?horizon=24"` |
 | `GET /api/v1/forecast/summary` | operator | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/api/v1/forecast/summary` |
 | `GET /api/v1/forecast/{feeder_id}/accuracy?window=test\|rolling` | operator, planner | `curl.exe -H "Authorization: Bearer $pl" "http://127.0.0.1:8001/api/v1/forecast/F06/accuracy?window=test"` |
+| `GET /api/v1/forecast/{feeder_id}/actuals?horizon=1..24` | operator | `curl.exe -H "Authorization: Bearer $op" "http://127.0.0.1:8001/api/v1/forecast/F06/actuals?horizon=24"` |
 
 In PowerShell, use `curl.exe`, not `curl`, which is an alias for a different command.
 
@@ -197,6 +198,23 @@ In PowerShell, use `curl.exe`, not `curl`, which is an alias for a different com
 - `window=rolling` covers the 6 rolling-origin cut-offs pooled.
 - WAPE is in %, RMSE in kW, and the baselines are same hour yesterday, same hour last week and Ridge.
 
+**Actuals** (added route, documented in `contracts/api/forecast.yaml`) are the measured load for the same hours as the forecast, starting at the forecast time, so the two lines line up:
+- Each point has `target_ts` (UTC), `actual_kw` (kW), `is_outage` and `is_estimated`.
+- A missing hour has `actual_kw: null`; it is never filled with zero. Example: F02 at 23:00 IST on 30 Sep 2024.
+- Outage hours have `is_outage: true`; their low or zero load is real.
+- If an hour has no row yet (it hasn't happened), all three fields are null.
+- `lstm-v1-full` never trained on 30 Sep 2024, so comparing it with these actuals is fair.
+
+Example answer (shortened):
+
+```json
+{"feeder_id": "F02", "as_of": "2024-09-29T18:30:00Z",
+ "points": [{"target_ts": "2024-09-29T18:30:00Z", "actual_kw": 58.07, "is_outage": false, "is_estimated": false},
+            "...",
+            {"target_ts": "2024-09-30T17:30:00Z", "actual_kw": null, "is_outage": false, "is_estimated": false}],
+ "note": "Measured load from cleaned meter data (data/processed/forecast/forecast_table.csv.gz). ..."}
+```
+
 **Errors** always look like `{"code", "message", "request_id"}`:
 
 | Status | When |
@@ -205,7 +223,7 @@ In PowerShell, use `curl.exe`, not `curl`, which is an alias for a different com
 | 403 | Your role isn't allowed on this route |
 | 404 | Unknown feeder |
 | 422 | Bad `horizon` or `window` |
-| 503 | Not ready, or not enough data: a forecast is never guessed or filled with zero |
+| 503 | Not ready, not enough data, or measured load can't be read: a forecast is never guessed or filled with zero |
 
 **Request IDs:** send `X-Request-ID` to trace a request; the service returns one either way and logs it.
 
