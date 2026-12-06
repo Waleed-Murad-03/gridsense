@@ -27,6 +27,21 @@ class Forecast(BaseModel):
     as_of: datetime = Field(description="additive: forecast time (UTC) the forecast was made at")
 
 
+class ActualPoint(BaseModel):
+    target_ts: datetime = Field(description="start of the hour, UTC")
+    actual_kw: float | None = Field(description="measured load in kW; null when missing (never zero-filled)")
+    is_outage: bool | None = Field(description="true inside an outage (the low load is real); null when there is no row")
+    is_estimated: bool | None = Field(description="true when the cleaned value was estimated; null when there is no row")
+
+
+class Actuals(BaseModel):
+    """Additive route: measured load for the same hours as the forecast."""
+    feeder_id: str
+    as_of: datetime = Field(description="forecast time (UTC); the first hour returned, same as the forecast")
+    points: list[ActualPoint]
+    note: str = Field(description="where the measured load comes from")
+
+
 class SummaryItem(BaseModel):
     feeder_id: str
     peak_kw: float

@@ -3,6 +3,8 @@
 Plain `def` (not async): running the model is CPU work, so FastAPI runs these in its
 thread pool instead of blocking the event loop.
 """
+import logging
+import math
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,9 +12,10 @@ from fastapi import APIRouter, Depends, Query, Request
 from app.api import deps
 from app.core.auth import User, require_roles
 from app.core.errors import APIError
-from app.schemas import Accuracy, ErrorBody, Forecast, ForecastSummary, Point, Score, SummaryItem, Unavailable
+from app.schemas import Accuracy, ActualPoint, Actuals, ErrorBody, Forecast, ForecastSummary, Point, Score, SummaryItem, Unavailable
 from app.services.inference import MissingDataError
 
+log = logging.getLogger("forecast.api")
 router = APIRouter(prefix="/api/v1/forecast", tags=["forecast"])
 ERRORS = {code: {**r, "model": ErrorBody} for code, r in deps.ERROR_RESPONSES.items()}
 HORIZON_MAX = 24
@@ -63,6 +66,33 @@ def forecast_feeder(request: Request, feeder_id: str,
               for r in rows.head(horizon).itertuples()]
     return Forecast(feeder_id=feeder_id, model_version=forecaster.model_version, points=points,
                     as_of=t.to_pydatetime())
+
+
+@router.get("/{feeder_id}/actuals", response_model=Actuals, responses=ERRORS,
+            summary="Measured load for the hours the forecast covers", description=(
+                "Roles: operator. Additive. The same hours as the forecast (starting at as_of), so the two "
+                "line up. Missing hours are null, never zero; outage hours are flagged (their low load is real)."))
+def forecast_actuals(request: Request, feeder_id: str,
+                     horizon: int = Query(HORIZON_MAX, ge=1, le=HORIZON_MAX,
+                                          description="hours from as_of, 1-24 (default 24), as for the forecast"),
+                     user: User = Depends(require_roles("operator"))):
+    deps.known_feeder(request, feeder_id)
+    repo, t = deps.repository(request), deps.as_of(request)
+    try:
+        rows = repo.measured_load(feeder_id, t, horizon)
+    except Exception as e:  # noqa: BLE001 - any storage failure becomes a clear 503, never a guess
+        log.error("request_id=%s could not read measured load for %s: %s",
+                  getattr(request.state, "request_id", "-"), feeder_id, e)
+        raise APIError(503, "actuals_unavailable",
+                       f"measured load for {feeder_id} cannot be read right now ({type(e).__name__})") from None
+    points = [ActualPoint(target_ts=r.ts_start.to_pydatetime(),
+                          actual_kw=None if r.load_kw is None or math.isnan(r.load_kw) else float(r.load_kw),
+                          is_outage=None if r.is_outage is None else bool(r.is_outage),
+                          is_estimated=None if r.load_is_estimated is None else bool(r.load_is_estimated))
+              for r in rows.itertuples()]
+    return Actuals(feeder_id=feeder_id, as_of=t.to_pydatetime(), points=points,
+                   note=f"Measured load from {repo.source_description()}. Missing hours are null, never filled; "
+                        "outage hours are flagged and their low load is real.")
 
 
 @router.get("/{feeder_id}/accuracy", response_model=Accuracy, responses=ERRORS,
