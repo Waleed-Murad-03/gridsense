@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from cleaning import (Log, fix_load_units, fix_mislabelled_celsius, fix_timestamps,
+from cleaning import (Log, fill_short_gaps, fix_load_units, fix_mislabelled_celsius, fix_timestamps,
                       fix_weather_units, quarantine_above_rated,
                       quarantine_impossible_load, read_raw,
                       remove_duplicates)
@@ -37,6 +37,9 @@ def main():
 
     load = quarantine_impossible_load(load, log)
     load = quarantine_above_rated(load, feeders, log)
+
+    load = fill_short_gaps(load, log, "feeder_id", ["load_kw"], "load")
+    weather = fill_short_gaps(weather, log, "zone", ["temp_c", "humidity_pct"], "weather")
 
     with pd.option_context("display.width", 200, "display.max_colwidth", 60):
         print(log.counts_table().to_string(index=False))

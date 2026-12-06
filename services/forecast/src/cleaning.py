@@ -165,3 +165,44 @@ def quarantine_above_rated(df, feeders, log):
     df = log.quarantine(df, ~df["feeder_id"].isin(rated.index), "unknown_feeder", step, "load")
     over = df["load_kw"] > df["feeder_id"].map(rated)
     return log.quarantine(df, over, "above_rated", step, "load")
+
+
+# Data period (docs/data-rules.md section 7), first and last hour in Indian time.
+PERIOD_START = pd.Timestamp("2023-01-01 00:00", tz=LOCAL_TZ).tz_convert("UTC")
+PERIOD_END = pd.Timestamp("2024-09-30 23:00", tz=LOCAL_TZ).tz_convert("UTC")
+MAX_FILL_HOURS = 2
+
+
+def fill_short_gaps(df, log, key, value_cols, dataset):
+    """Step 7: put every key on a full hourly timeline and handle missing hours.
+
+    A gap is an hour with no value (never in the file, or its row was quarantined).
+    Gaps of 1-2 hours with real values on both sides are linearly interpolated and
+    marked is_estimated = True. Longer gaps stay empty (never filled with zero).
+    """
+    step = "7 gaps"
+    hours = pd.date_range(PERIOD_START, PERIOD_END, freq="h", name="ts_start")
+    log.count(step, dataset, "rows outside the data period (dropped from timeline)",
+              (~df["ts_start"].isin(hours)).sum())
+    keys = sorted(df[key].unique())
+    grid = pd.MultiIndex.from_product([keys, hours], names=[key, "ts_start"])
+    out = df.set_index([key, "ts_start"])[value_cols].reindex(grid).reset_index()
+
+    missing = out[value_cols[0]].isna()
+    # Label each run of consecutive missing hours per key, and measure its length.
+    run_id = (missing != missing.groupby(out[key]).shift()).cumsum()
+    run_len = missing.groupby(run_id).transform("sum")
+    filled = out.groupby(key)[value_cols].transform(
+        lambda s: s.interpolate(method="linear", limit_area="inside"))
+    fill = missing & (run_len <= MAX_FILL_HOURS) & filled[value_cols[0]].notna()
+    out.loc[fill, value_cols] = filled.loc[fill, value_cols]
+    out["is_estimated"] = fill
+
+    log.count(step, dataset, "hours on full timeline", len(out))
+    log.count(step, dataset, "missing hours before filling", missing.sum())
+    log.count(step, dataset, "filled by interpolation (1-2 h gaps), is_estimated=True", fill.sum())
+    log.count(step, dataset, "left empty (gap > 2 h or at the edges)", (missing & ~fill).sum())
+    empty = missing & ~fill
+    longest = run_len[empty].max() if empty.any() else 0
+    log.count(step, dataset, "longest gap left empty (hours)", longest)
+    return out
