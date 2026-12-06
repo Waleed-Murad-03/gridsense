@@ -15,7 +15,7 @@ Built with Python's standard library only (hmac, hashlib, base64, json): no extr
 Only HS256 is accepted ("alg": "none" and every other algorithm are refused).
 
 Make a local test token (from services/forecast, venv active; uses FORECAST_JWT_SECRET):
-    python -m app.core.auth --role operator --minutes 60
+    python -m app.core.auth --role operator --minutes 60      (reads .env like uvicorn --env-file)
 """
 import argparse
 import base64
@@ -26,6 +26,7 @@ import json
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -145,7 +146,11 @@ if __name__ == "__main__":
     p.add_argument("--role", default="operator", choices=ROLES)
     p.add_argument("--user", default="demo")
     p.add_argument("--minutes", type=float, default=60)
+    p.add_argument("--env-file", default=".env", help="read FORECAST_JWT_SECRET from this file if it exists")
     a = p.parse_args()
+    if a.env_file and Path(a.env_file).exists():
+        from dotenv import load_dotenv
+        load_dotenv(a.env_file)      # same file uvicorn reads with --env-file
     settings = Settings.from_env()
     if settings.uses_dev_secret:
         print("note: signed with the development secret (local use only)", file=sys.stderr)

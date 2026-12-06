@@ -17,6 +17,12 @@ from app.services.accuracy import AccuracyService
 from app.services.inference import ForecastService, resolve_as_of
 
 log = logging.getLogger("forecast.api")
+if not log.handlers:                      # show request IDs and startup messages next to uvicorn's own log
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     [forecast] %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
 
 
 def _load(app: FastAPI, name: str, loader):
