@@ -1,11 +1,143 @@
-# Good luck, Diya! You got this. Let's get it done 💪
+# Forecast service: day-ahead feeder load (LSTM)
 
-**Your module:** Load forecasting (DL)
+**Owner:** Diya (Load forecasting, deep learning)
 
-This folder is your playground. Organise it however you like.
+This service forecasts the next 24 hours of load (kW) for feeders F01–F12.
 
-**Keep in mind:**
-- Any data you need goes in the `data/` folder at the root, not in here.
-- Work on your own branch, then merge into `main` when it's ready.
-- Commit small and often, with clear messages.
-- Never upload passwords or API keys.
+**Where to start**
+- [`MODEL_CARD.md`](MODEL_CARD.md): what the model is, how good it is and its limits.
+- `reports/`: the detailed write-ups and charts.
+
+## Folder layout
+
+| Path | What |
+|---|---|
+| `src/` | All code (the order to run it is below) |
+| `tests/` | `test_no_leakage.py` (leak check), `test_predict.py` (predict function) |
+| `reports/` | Write-ups (`*.md`), `figures/` (charts), `results/` (score tables) |
+| `models/` | Saved models. **Not in git** (created by training) |
+| `mlflow.db`, `mlruns/` | Local MLflow tracking. **Not in git** |
+| `../../data/processed/forecast/` | Cleaned data, forecast table, scaler and windows (in git, small) |
+
+**Rules this folder follows**
+- `data/raw` is only read, never changed.
+- Model files, MLflow files and secrets are never committed (see `.gitignore`).
+
+## Reproduce everything from a fresh clone
+
+Everything runs on a CPU (no GPU needed). All commands are for **PowerShell, run from `services/forecast`**. For Git Bash, use `.venv/Scripts/python.exe` instead of `python`.
+
+### 0. Get the code and set up the environment (Python 3.14)
+
+```powershell
+git clone https://github.com/Waleed-Murad-03/gridsense.git
+cd gridsense
+git checkout diya-forecast-model        # or main, once merged
+cd services/forecast
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt         # exact versions; full pinned list in requirements-lock.txt
+```
+
+### 1. Data (about 2 minutes in total)
+
+| # | Command | What it does | Writes |
+|---|---|---|---|
+| 1 | `python src/run_cleaning.py` | Cleans load and weather following `docs/data-rules.md`. Bad rows go to quarantine, short gaps are interpolated, outages are flagged | `data/processed/forecast/clean_load.csv`, `clean_weather.csv`, `quarantine.csv`, `reports/cleaning_counts.csv` |
+| 2 | `python src/build_dataset.py` | Joins load + weather (through the feeder's zone) + holidays (India dates), and adds the calendar | `data/processed/forecast/forecast_table.csv.gz` |
+| 3 | `python src/eda.py` | Charts and numbers from the **training period only** | `reports/figures/01–06_*.png`, `reports/figures/eda_numbers.txt` |
+| 4 | `python src/prepare_windows.py` | Fits the scaler on train, then builds the train, validation and test windows | `data/processed/forecast/scaler.json`, `windows/*.npz` |
+| 5 | `python tests/test_no_leakage.py` | Proves no input comes from after the forecast time | prints `4/4 leak checks passed` |
+
+### 2. Baselines (about 1 minute)
+
+```powershell
+python src/baselines.py all         # same hour yesterday, same hour last week, Ridge (alpha chosen on validation)
+```
+
+This writes the scores to `reports/results/overall.csv`, `by_feeder.csv`, `by_hour.csv`, `by_holiday.csv` and `ridge_alpha_search.csv`, and logs them in MLflow.
+
+### 3. Train the chosen LSTM and score it once on test (about 20 min)
+
+```powershell
+python src/train.py --name lstm_h64_l1_stride6 --lr 0.003 --stride 6 --epochs 200 --patience 10
+python src/evaluate_model.py --name lstm_h64_l1_stride6
+```
+
+**Other settings:** hidden 64, 1 layer, dropout 0.1, batch 64, seed 42 are the defaults. The other 6 experiments (`reports/lstm_results.md`) only change `--cell`, `--hidden`, `--layers`, `--dropout`, `--lr` or `--stride`.
+
+**Output:** the model is saved to `models/lstm_h64_l1_stride6/`.
+
+### 4. Evaluation depth (about 1 h 40 min)
+
+```powershell
+foreach ($c in "2024-04-01","2024-04-29","2024-05-27","2024-07-01","2024-07-29","2024-08-26") {
+    python src/rolling_origin.py --cutoff $c        # 12-20 min each; saves each cut-off at once
+}
+python src/rolling_origin.py --summary --speed --chart
+python src/error_analysis.py                         # about 2 min; needs step 3
+```
+
+**Output:** `reports/results/rolling_origin*.csv`, `speed.csv` and `error_*.csv`, plus `reports/figures/08–11_*.png`.
+
+### 5. Package the two model versions (about 20 min)
+
+```powershell
+python src/package_models.py --v1       # seconds: labels the scored model as lstm-v1
+python src/package_models.py --full     # about 19 min: lstm-v1-full, trained on all data
+python tests/test_predict.py            # prints 5/5 predict checks passed
+```
+
+### 6. Make a forecast
+
+```powershell
+python src/predict.py --feeder F06 --time 2024-09-29T00:00+05:30                    # production model
+python src/predict.py --feeder F06 --time 2024-09-29T00:00+05:30 --model lstm-v1    # scored model
+```
+
+From Python (this is what the FastAPI service will call):
+
+```python
+import sys; sys.path.insert(0, "src")
+from predict import predict_next_24h
+df = predict_next_24h("F06", "2024-09-29T00:00+05:30")
+# columns: feeder_id, target_ts (UTC), predicted_kw, model_version   (24 rows)
+```
+
+**Forecast time rule:** it must have a time zone and be 00:00, 06:00, 12:00 or 18:00 India time.
+
+**Required input:** the input table must contain the past week of load and the next 24 hours of temperature and calendar.
+
+### See the experiments in MLflow
+
+```powershell
+mlflow ui --backend-store-uri sqlite:///mlflow.db    # then open http://127.0.0.1:5000, experiment "gridsense-forecast"
+```
+
+## Model versions
+
+| Version | Trained on | Scored? | Use |
+|---|---|---|---|
+| `lstm-v1` | 2 Jan 2023 – 31 Mar 2024 | Yes: test WAPE 3.39%; rolling-origin mean 3.38% | The source of **all reported accuracy** |
+| `lstm-v1-full` | 2 Jan 2023 – 29 Sep 2024 | **No**: no unseen data is left | Production (the trainers' Oct–Dec 2024 test) |
+
+## Reproduction check (6 Dec 2026)
+
+The commands above were tested in order in a fresh clone of this branch, with no `models/` and no MLflow files.
+
+**Run in full, all passed:**
+- **Setup:** `pip install --dry-run` reported nothing to install, so `requirements.txt` matches the venv used.
+- **Steps 1 and 2** (about 1.5 min).
+- **Result:** the cleaned data, quarantine file, scaler, windows and charts came out **byte-for-byte identical** to the committed ones. The forecast table and the baseline scores have identical contents; only the gzip header, row order and line endings differ.
+
+**Run as a short smoke test only:**
+- **Step 3:** `train.py` with `--epochs 1` instead of the full run, then `evaluate_model.py`.
+- **Step 5:** `package_models.py --v1` and `tests/test_predict.py` (5/5 passed).
+- **Step 6:** `predict.py`.
+
+**Not re-run in the clone (too long):**
+- the full 20-minute training (step 3)
+- the rolling-origin evaluation and error analysis (step 4)
+- `package_models.py --full` (step 5)
+
+These were run in the original working copy: their outputs are the committed reports, and the timings are in `MODEL_CARD.md`.

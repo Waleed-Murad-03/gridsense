@@ -5,3 +5,5 @@ baseline_last_week,validation,7.5681,5.2056,11.6784,26198,10
 baseline_last_week,test,6.5359,4.3641,9.1698,26174,34
 baseline_ridge,validation,4.7345,3.2565,5.0219,26198,10
 baseline_ridge,test,4.5613,3.0456,4.5837,26174,34
+lstm_final,validation,3.3311,2.2912,3.4673,26198,10
+lstm_final,test,3.3916,2.2646,3.4574,26174,34

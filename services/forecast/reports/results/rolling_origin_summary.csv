@@ -1,0 +1,9 @@
+metric,model,mean,min,max,std
+wape,baseline_last_week,7.2477,4.777,12.9014,3.0606
+wape,baseline_ridge,4.6856,4.2543,5.7907,0.5855
+wape,baseline_yesterday,11.0952,8.921,15.6458,2.5829
+wape,lstm,3.3766,3.2749,3.476,0.0784
+mae_kw,baseline_last_week,4.9016,3.225,8.7564,2.0524
+mae_kw,baseline_ridge,3.1742,2.897,3.9302,0.3846
+mae_kw,baseline_yesterday,7.5092,6.0226,10.619,1.7034
+mae_kw,lstm,2.2887,2.2297,2.3986,0.0681

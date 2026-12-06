@@ -9,3 +9,6 @@ mlartifacts/
 *.pkl
 *.joblib
 *.onnx
+
+# Saved models from src/train.py (outside git)
+models/
