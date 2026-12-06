@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.core.config import SERVICE_NAME, SERVICE_VERSION
 from app.schemas.health import ModelInfoOut, StatusOut
@@ -17,9 +17,9 @@ def ready() -> StatusOut:
 
 
 @router.get("/model-info", response_model=ModelInfoOut)
-def model_info() -> ModelInfoOut:
+def model_info(request: Request) -> ModelInfoOut:
     return ModelInfoOut(
         service=SERVICE_NAME,
         version=SERVICE_VERSION,
-        model_version=None,
+        model_version=request.app.state.model_version,
     )
