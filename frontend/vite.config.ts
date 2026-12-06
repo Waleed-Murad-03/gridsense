@@ -1,8 +1,23 @@
+/// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+// Dev only: forward API calls to the forecast service (no CORS needed).
+// Override with FORECAST_API_URL=http://host:port when it runs elsewhere.
+const forecastApi = process.env.FORECAST_API_URL ?? "http://127.0.0.1:8001";
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      "/api/v1/forecast": forecastApi,
+      "/ready": forecastApi,
+      "/model-info": forecastApi,
+    },
+  },
+  test: {
+    environment: "jsdom",
+  },
 });
