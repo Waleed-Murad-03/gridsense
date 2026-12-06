@@ -124,6 +124,48 @@ def build_windows(df, period, scaler):
     return arrays, skipped
 
 
+def make_windows(df, scaler, first_target_date, last_target_date, stride=24):
+    """Windows whose 24 target hours lie between two IST dates (inclusive), one every
+    `stride` hours starting at 00:00 IST of first_target_date. `df` must already be
+    scaled (apply_scaler). Windows with any empty load in look-back or targets are skipped.
+
+    Every input comes from rows strictly before the forecast time `pos`
+    (X_past = rows pos-168 .. pos-1) except X_future, which holds only the
+    known-in-advance features of the target hours (temperature and calendar).
+    """
+    first = (pd.Timestamp(first_target_date) - DATA_START).days * 24
+    end = (pd.Timestamp(last_target_date) - DATA_START).days * 24 + 24   # one past the last target hour
+    out = {k: [] for k in ["X_past", "X_future", "feeder_idx", "y", "y_mask", "rated_kw", "target_start"]}
+    for f in FEEDERS:
+        g = df[df["feeder_id"] == f].sort_values("ts_start")
+        past, fut = g[PAST_FEATURES].to_numpy(np.float32), g[FUTURE_FEATURES].to_numpy(np.float32)
+        load, outage = g["load_scaled"].to_numpy(np.float32), g["is_outage"].to_numpy() > 0
+        ts = g["ts_start"].to_numpy()
+        for pos in range(first, end - HORIZON + 1, stride):
+            if pos < LOOKBACK or np.isnan(load[pos - LOOKBACK:pos + HORIZON]).any():
+                continue
+            out["X_past"].append(past[pos - LOOKBACK:pos])
+            out["X_future"].append(fut[pos:pos + HORIZON])
+            out["feeder_idx"].append(scaler["feeder_index"][f])
+            out["y"].append(load[pos:pos + HORIZON])
+            out["y_mask"].append(~outage[pos:pos + HORIZON])
+            out["rated_kw"].append(scaler["load"]["rated_kw"][f])
+            out["target_start"].append(str(pd.Timestamp(ts[pos])))
+    return {
+        "X_past": np.stack(out["X_past"]), "X_future": np.stack(out["X_future"]),
+        "feeder_idx": np.array(out["feeder_idx"], np.int64), "y": np.stack(out["y"]),
+        "y_mask": np.stack(out["y_mask"]), "rated_kw": np.array(out["rated_kw"], np.float32),
+        "target_start": np.array(out["target_start"]),
+        "past_features": np.array(PAST_FEATURES), "future_features": np.array(FUTURE_FEATURES),
+    }
+
+
+def load_scaled_table(scaler=None):
+    """The forecast table with the saved (train-fitted) scaler applied."""
+    scaler = scaler or json.loads((OUT / "scaler.json").read_text())
+    return apply_scaler(pd.read_csv(TABLE, parse_dates=["ts_start"]), scaler), scaler
+
+
 def check_windows(arrays, period):
     """Targets inside the period, start at 00:00 IST, no empty values."""
     t0 = pd.to_datetime(arrays["target_start"], utc=True).tz_convert(LOCAL_TZ)

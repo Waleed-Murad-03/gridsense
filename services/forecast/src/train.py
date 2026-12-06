@@ -39,31 +39,17 @@ def set_seeds(seed):
     torch.manual_seed(seed)
 
 
-def stride_train_windows(stride):
-    """Training windows starting every `stride` hours (targets inside the train period)."""
-    from prepare_windows import (DATA_START, FEEDERS, FUTURE_FEATURES, HORIZON, LOOKBACK,
-                                 PAST_FEATURES, TABLE, apply_scaler)
+def stride_train_windows(stride, df=None):
+    """Training windows starting every `stride` hours (targets inside the train period).
+    `df`: an already-scaled forecast table (default: read from disk)."""
+    from prepare_windows import load_scaled_table, make_windows
     from split_config import SPLITS
     scaler = json.loads(SCALER.read_text())
-    df = apply_scaler(pd.read_csv(TABLE, parse_dates=["ts_start"]), scaler)
-    first = (pd.Timestamp(SPLITS["train"][0]) - DATA_START).days * 24       # 00:00 of 2 Jan 2023
-    end = (pd.Timestamp(SPLITS["train"][1]) - DATA_START).days * 24 + 24    # after 23:00 of 31 Mar 2024
-    out = {k: [] for k in ["X_past", "X_future", "feeder_idx", "y", "y_mask", "rated_kw"]}
-    for f in FEEDERS:
-        g = df[df.feeder_id == f].sort_values("ts_start")
-        past, fut = g[PAST_FEATURES].to_numpy(np.float32), g[FUTURE_FEATURES].to_numpy(np.float32)
-        load, outage = g["load_scaled"].to_numpy(np.float32), g["is_outage"].to_numpy() > 0
-        for pos in range(first, end - HORIZON + 1, stride):
-            if pos < LOOKBACK or np.isnan(load[pos - LOOKBACK:pos + HORIZON]).any():
-                continue
-            out["X_past"].append(past[pos - LOOKBACK:pos])
-            out["X_future"].append(fut[pos:pos + HORIZON])
-            out["feeder_idx"].append(scaler["feeder_index"][f])
-            out["y"].append(load[pos:pos + HORIZON])
-            out["y_mask"].append(~outage[pos:pos + HORIZON])
-            out["rated_kw"].append(scaler["load"]["rated_kw"][f])
-    return {k: np.stack(v) if k in ("X_past", "X_future", "y", "y_mask") else np.array(v)
-            for k, v in out.items()}
+    if df is None:
+        df, _ = load_scaled_table(scaler)
+    w = make_windows(df, scaler, SPLITS["train"][0], SPLITS["train"][1], stride)
+    w.pop("target_start")
+    return w
 
 
 def to_tensors(w):
@@ -79,6 +65,24 @@ def masked_weighted_l1(pred, y, mask, rated, mean_rated):
     """Mean absolute error in rated_kw-weighted scaled units, outage hours left out."""
     w = mask * (rated / mean_rated)[:, None]
     return (w * (pred - y).abs()).sum() / w.sum()
+
+
+def train_one_epoch(model, opt, tr, batch, gen, clip, mean_rated):
+    """One pass over the training windows in a seeded random order. Returns mean loss."""
+    model.train()
+    order = torch.randperm(len(tr[0]), generator=gen)
+    total, n = 0.0, 0
+    for i in range(0, len(order), batch):
+        idx = order[i:i + batch]
+        pred = model(tr[0][idx], tr[1][idx], tr[2][idx])
+        loss = masked_weighted_l1(pred, tr[3][idx], tr[4][idx], tr[5][idx], mean_rated)
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
+        opt.step()
+        total += loss.item() * len(idx)
+        n += len(idx)
+    return total / n
 
 
 def predict(model, t, batch=512):
@@ -158,19 +162,7 @@ def main():
         mlflow.set_tag("scored_on", "validation only")
         mlflow.log_params(params)
         for epoch in range(1, a.epochs + 1):
-            model.train()
-            order = torch.randperm(len(tr[0]), generator=gen)
-            total, n = 0.0, 0
-            for i in range(0, len(order), a.batch):
-                idx = order[i:i + a.batch]
-                pred = model(tr[0][idx], tr[1][idx], tr[2][idx])
-                loss = masked_weighted_l1(pred, tr[3][idx], tr[4][idx], tr[5][idx], mean_rated)
-                opt.zero_grad()
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), a.clip)
-                opt.step()
-                total += loss.item() * len(idx)
-                n += len(idx)
+            total, n = train_one_epoch(model, opt, tr, a.batch, gen, a.clip, mean_rated), 1
             val_loss = masked_weighted_l1(predict(model, va), va[3], va[4], va[5], mean_rated).item()
             history.append({"epoch": epoch, "train_loss": total / n, "val_loss": val_loss})
             mlflow.log_metrics({"train_loss": total / n, "val_loss": val_loss}, step=epoch)
