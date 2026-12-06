@@ -199,7 +199,7 @@ def speed():
     model, cfg = load_model(CHOSEN)
     w = load_windows("test")
     first_day = w["target_start"] == w["target_start"][0]
-    one = to_tensors({k: v[first_day] for k, v in w.items()})
+    one = to_tensors({k: v[first_day] for k, v in w.items() if len(v) == len(first_day)})
     assert len(one[0]) == 12
     with torch.no_grad():
         for _ in range(5):
@@ -232,8 +232,46 @@ def speed():
         mlflow.log_metrics(res)
 
 
+def chart():
+    """WAPE per cut-off for each model."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    t = pd.read_csv(TABLE_PATH)
+    wide = t.pivot(index="cutoff", columns="model", values="wape").loc[CUTOFFS]
+    style = {"baseline_yesterday": ("#f2a600", "same hour yesterday"),
+             "baseline_last_week": ("#00b894", "same hour last week"),
+             "baseline_ridge": ("#257de0", "Ridge"), "lstm": ("#f47230", "LSTM")}
+    fig, ax = plt.subplots(figsize=(10, 4.6))
+    x = np.arange(len(CUTOFFS))
+    ax.axvspan(-0.5, 2.5, color="#f4f4f4", zorder=0)
+    ax.text(1, 16.6, "validation period (settings were tuned here)", ha="center", fontsize=9, color="#666666")
+    ax.text(4, 16.6, "test period", ha="center", fontsize=9, color="#666666")
+    for m, (color, name) in style.items():
+        ax.plot(x, wide[m], color=color, lw=2, marker="o", ms=7, mec="white", mew=1.5, label=name)
+        ax.annotate(name, (x[-1], wide[m].iloc[-1]), xytext=(10, 0), textcoords="offset points",
+                    va="center", fontsize=9, color="#191919")
+    ax.set_xticks(x, [f"{c}\n+4 weeks" for c in CUTOFFS])
+    ax.set_xlim(-0.5, len(CUTOFFS) + 0.6)
+    ax.set_ylim(0, 17.5)
+    ax.set_ylabel("WAPE, % (outage hours excluded)")
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.spines["left"].set_color("#c2c2c2"); ax.spines["bottom"].set_color("#c2c2c2")
+    ax.grid(axis="y", color="#e7e7e7", lw=0.6)
+    ax.legend(loc="upper right", frameon=False, ncol=4, fontsize=9, bbox_to_anchor=(1, 0.93))
+    ax.set_title("Rolling-origin evaluation: 6 cut-offs, each retrained and forecasting 4 weeks",
+                 loc="left", fontweight="bold")
+    fig.tight_layout()
+    path = Path(__file__).resolve().parents[1] / "reports" / "figures" / "11_rolling_origin.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print("saved", path)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument("--chart", action="store_true")
     p.add_argument("--cutoff")
     p.add_argument("--summary", action="store_true")
     p.add_argument("--speed", action="store_true")
@@ -245,3 +283,5 @@ if __name__ == "__main__":
         summary()
     if a.speed:
         speed()
+    if a.chart:
+        chart()

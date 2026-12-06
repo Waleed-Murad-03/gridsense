@@ -1,0 +1,7 @@
+,value
+inference_ms_12_feeders_median,3.39
+inference_ms_12_feeders_p95,4.296
+end_to_end_seconds_incl_loading_table,0.711
+retrain_minutes_min,12.34
+retrain_minutes_max,20.17
+ridge_retrain_seconds_max,10.29
