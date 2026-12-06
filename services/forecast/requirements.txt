@@ -13,3 +13,10 @@ torch==2.15.0      # CPU build on Windows (no GPU on this machine)
 mlflow==3.18.0
 jupyter==1.1.1
 ipykernel==7.4.0
+# Forecast API service (services/forecast/app)
+fastapi==0.165.2
+uvicorn==0.55.0
+pydantic==2.14.4
+httpx==0.29.0      # used by FastAPI's TestClient in the tests
+python-dotenv==1.2.4   # lets uvicorn read a local .env file (--env-file .env)
+pytest==9.2.0
