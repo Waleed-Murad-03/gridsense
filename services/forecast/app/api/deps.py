@@ -40,5 +40,5 @@ ERROR_RESPONSES = {
     403: {"description": "Role not allowed", "model": None},
     404: {"description": "Unknown feeder (additive)", "model": None},
     422: {"description": "Validation error", "model": None},
-    503: {"description": "Not ready, or not enough data for this forecast (additive)", "model": None},
+    503: {"description": "Not ready, not enough data for this forecast, or measured load unreadable (additive)", "model": None},
 }
