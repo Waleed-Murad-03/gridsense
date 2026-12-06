@@ -31,7 +31,7 @@ class ScoreMetersTests(unittest.TestCase):
             {
                 "unsupervised_scores": unsupervised,
                 "supervised_scores": supervised,
-                "supervised_weight": 0.0,
+                "supervised_weight": 0.25,
                 "run_id": "test-run",
                 "model_version": "0.1.0",
             },
@@ -43,6 +43,7 @@ class ScoreMetersTests(unittest.TestCase):
         self.assertEqual(scores.meter_id.tolist(), ["M3", "M2", "M1"])
         self.assertEqual(scores["rank"].tolist(), [1, 2, 3])
         self.assertTrue(scores.score.between(0, 1).all())
+        self.assertAlmostEqual(scores.score.tolist()[0], 5 / 6)
 
 
 if __name__ == "__main__":

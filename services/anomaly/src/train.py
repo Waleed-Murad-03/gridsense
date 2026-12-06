@@ -9,10 +9,9 @@ from typing import Mapping
 
 import joblib
 import mlflow
-import numpy as np
 import pandas as pd
 
-from blend import blend_scores, nested_blend_cv
+from blend import blend_scores, nested_blend_cv, select_blend_weight
 from config import (
     AS_OF,
     BLEND_WEIGHTS,
@@ -21,6 +20,7 @@ from config import (
     DEFAULT_SUPERVISED_WEIGHT,
     ISOLATION_FOREST_ESTIMATORS,
     ISOLATION_FOREST_SEEDS,
+    JUNE_FORWARD_CUTOFF,
     K_VALUES,
     LOGISTIC_C_VALUES,
     MLFLOW_DIR,
@@ -30,13 +30,24 @@ from config import (
     RANDOM_FOREST_ESTIMATORS,
     RAW_DIR,
     SCORES_DIR,
-    SELECTED_SUPERVISED_WEIGHT,
     SUPERVISED_FEATURES,
+    TEMPORAL_HOLDOUT_CUTOFF,
     UNSUPERVISED_FEATURES,
 )
-from evaluate import evaluate_models, forward_check, top_false_positives
+from evaluate import (
+    evaluate_models,
+    forward_check,
+    select_inspection_candidates,
+    split_inspection_labels_by_date,
+    temporal_holdout_evaluation,
+    top_false_positives,
+)
 from features import build_features
-from models import fit_supervised_models, fit_unsupervised_models
+from models import (
+    fit_supervised_models,
+    fit_unsupervised_models,
+    repeated_oof_supervised,
+)
 
 
 def score_meters(features: pd.DataFrame, models: Mapping[str, object]) -> pd.DataFrame:
@@ -123,11 +134,102 @@ def _metric_map(labelled: pd.DataFrame, all600: pd.DataFrame, model: str) -> dic
     return metrics
 
 
+def _temporal_holdout(
+    inputs: Mapping[str, pd.DataFrame],
+) -> tuple[pd.DataFrame, float]:
+    training_labels, _ = split_inspection_labels_by_date(
+        inputs["labels"], TEMPORAL_HOLDOUT_CUTOFF
+    )
+    train_outcomes = training_labels["outcome"]
+    if min(
+        int(train_outcomes.eq("confirmed").sum()),
+        int(train_outcomes.ne("confirmed").sum()),
+    ) < CV_SPLITS:
+        raise ValueError(
+            "temporal holdout needs at least "
+            f"{CV_SPLITS} examples per class before {TEMPORAL_HOLDOUT_CUTOFF}"
+        )
+
+    features = build_features(
+        inputs["readings"],
+        inputs["meters"],
+        inputs["feeder_load"],
+        inputs["weather"],
+        TEMPORAL_HOLDOUT_CUTOFF,
+        feeders=inputs["feeders"],
+        outage_masks=inputs["outages"],
+        holidays=inputs["holidays"],
+    )
+    unsupervised_scores, _ = fit_unsupervised_models(features)
+    training_oof = repeated_oof_supervised(
+        features,
+        training_labels,
+        n_splits=CV_SPLITS,
+        n_repeats=1,
+        fit_forest=False,
+    )
+    selection = select_blend_weight(
+        training_oof.all_meter_scores,
+        training_labels,
+        unsupervised_scores,
+    )
+    supervised_scores, _ = fit_supervised_models(features, training_labels)
+
+    model_scores = unsupervised_scores[
+        ["meter_id", "baseline_rank", "iforest_rank", "lof_rank"]
+    ].copy()
+    supervised = supervised_scores.copy()
+    supervised["meter_id"] = supervised["meter_id"].astype(str)
+    for source, target in (
+        ("logistic_probability", "logistic_rank"),
+        ("forest_probability", "forest_rank"),
+    ):
+        ranks = supervised.groupby("category", sort=False)[source].rank(
+            method="average", pct=True
+        )
+        rank_by_meter = pd.Series(
+            ranks.to_numpy(), index=supervised["meter_id"].astype(str)
+        )
+        model_scores[target] = model_scores["meter_id"].astype(str).map(rank_by_meter)
+
+    blended_scores = blend_scores(
+        unsupervised_scores,
+        supervised_scores,
+        weight=selection.selected_weight,
+    )
+    model_scores = model_scores.merge(
+        blended_scores[["meter_id", "score"]].rename(
+            columns={"score": "blend_score"}
+        ),
+        on="meter_id",
+        how="inner",
+        validate="one_to_one",
+    )
+    score_columns = {
+        "baseline": "baseline_rank",
+        "isolation_forest": "iforest_rank",
+        "lof": "lof_rank",
+        "logistic": "logistic_rank",
+        "random_forest": "forest_rank",
+        "blend": "blend_score",
+    }
+    summary = temporal_holdout_evaluation(
+        model_scores,
+        inputs["labels"],
+        cutoff=TEMPORAL_HOLDOUT_CUTOFF,
+        score_columns=score_columns,
+        k_values=K_VALUES,
+    )
+    summary["selected_supervised_weight"] = selection.selected_weight
+    return summary, selection.selected_weight
+
+
 def _log_model_experiments(
     labelled_summary: pd.DataFrame,
     all600_summary: pd.DataFrame,
     final_models: Mapping[str, object],
     parameters: Mapping[str, object],
+    selected_supervised_weight: float,
 ) -> str:
     model_names = (
         "baseline",
@@ -148,7 +250,7 @@ def _log_model_experiments(
                     "as_of": AS_OF,
                     "supervised_features": ",".join(SUPERVISED_FEATURES),
                     "blend_weights": ",".join(map(str, BLEND_WEIGHTS)),
-                    "selected_supervised_weight": SELECTED_SUPERVISED_WEIGHT,
+                    "selected_supervised_weight": selected_supervised_weight,
                 }
             )
             metrics = _metric_map(labelled_summary, all600_summary, name)
@@ -185,13 +287,7 @@ def main() -> None:
         inputs["labels"],
         unsupervised_scores,
     )
-    if not np.isclose(
-        blend_cv.selected_deployment_weight, SELECTED_SUPERVISED_WEIGHT
-    ):
-        raise RuntimeError(
-            "Selected blend weight differs from config.py: "
-            f"{blend_cv.selected_deployment_weight} != {SELECTED_SUPERVISED_WEIGHT}"
-        )
+    deployment_weight = blend_cv.selected_deployment_weight
     report = evaluate_models(
         features,
         unsupervised_scores,
@@ -205,13 +301,18 @@ def main() -> None:
         inputs["meters"],
         inputs["feeder_load"],
         inputs["weather"],
-        "2024-06-30",
+        JUNE_FORWARD_CUTOFF,
         feeders=inputs["feeders"],
         outage_masks=inputs["outages"],
         holidays=inputs["holidays"],
     )
     june_unsupervised_scores, june_models = fit_unsupervised_models(june_features)
-    june_forward = forward_check(june_unsupervised_scores, inputs["labels"])
+    june_forward = forward_check(
+        june_unsupervised_scores,
+        inputs["labels"],
+        cutoff=JUNE_FORWARD_CUTOFF,
+    )
+    temporal_summary, temporal_weight = _temporal_holdout(inputs)
 
     final_supervised_scores, supervised_models = fit_supervised_models(
         features, inputs["labels"]
@@ -219,7 +320,7 @@ def main() -> None:
     final_model_bundle = {
         "unsupervised_models": unsupervised_models,
         "supervised_models": supervised_models,
-        "selected_supervised_weight": SELECTED_SUPERVISED_WEIGHT,
+        "selected_supervised_weight": deployment_weight,
         "model_version": MODEL_VERSION,
         "unsupervised_features": UNSUPERVISED_FEATURES,
         "supervised_features": SUPERVISED_FEATURES,
@@ -236,7 +337,7 @@ def main() -> None:
         "unsupervised_features": UNSUPERVISED_FEATURES,
         "supervised_features": SUPERVISED_FEATURES,
         "default_supervised_weight": DEFAULT_SUPERVISED_WEIGHT,
-        "selected_supervised_weight": SELECTED_SUPERVISED_WEIGHT,
+        "selected_supervised_weight": deployment_weight,
     }
 
     SCORES_DIR.mkdir(parents=True, exist_ok=True)
@@ -259,7 +360,9 @@ def main() -> None:
                 "cv_splits": CV_SPLITS,
                 "cv_repeats": CV_REPEATS,
                 "blend_weights": json.dumps(BLEND_WEIGHTS),
-                "selected_supervised_weight": SELECTED_SUPERVISED_WEIGHT,
+                "selected_supervised_weight": deployment_weight,
+                "temporal_holdout_cutoff": TEMPORAL_HOLDOUT_CUTOFF,
+                "temporal_holdout_supervised_weight": temporal_weight,
                 "supervised_features": json.dumps(SUPERVISED_FEATURES),
                 "unsupervised_features": json.dumps(UNSUPERVISED_FEATURES),
                 "isolation_forest_seeds": json.dumps(ISOLATION_FOREST_SEEDS),
@@ -272,6 +375,24 @@ def main() -> None:
             {
                 "nested_outer_folds": len(blend_cv.weight_selections),
                 "feature_count": len(UNSUPERVISED_FEATURES),
+                "temporal_training_inspected": float(
+                    temporal_summary["training_inspected"].iloc[0]
+                ),
+                "temporal_training_confirmed": float(
+                    temporal_summary["training_confirmed"].iloc[0]
+                ),
+                "temporal_holdout_inspected": float(
+                    temporal_summary["holdout_inspected"].iloc[0]
+                ),
+                "temporal_holdout_confirmed": float(
+                    temporal_summary["holdout_confirmed"].iloc[0]
+                ),
+            }
+        )
+        mlflow.log_metrics(
+            {
+                f"temporal_{row.model}_pr_auc": row.holdout_pr_auc
+                for row in temporal_summary.itertuples(index=False)
             }
         )
 
@@ -280,15 +401,17 @@ def main() -> None:
             report.all600_summary,
             final_model_bundle,
             parameters,
+            deployment_weight,
         )
         score_data = {
             "unsupervised_scores": unsupervised_scores,
             "supervised_scores": final_supervised_scores,
-            "supervised_weight": SELECTED_SUPERVISED_WEIGHT,
+            "supervised_weight": deployment_weight,
             "run_id": model_run_id,
             "model_version": MODEL_VERSION,
         }
         final_scores = score_meters(features, score_data)
+        inspection_candidates = select_inspection_candidates(final_scores)
         flags = features[
             ["meter_id", "category", "no_consumption", "zero_share", "silent_days"]
         ].copy()
@@ -296,7 +419,7 @@ def main() -> None:
             blend_scores(
                 unsupervised_scores,
                 final_supervised_scores,
-                weight=SELECTED_SUPERVISED_WEIGHT,
+                weight=deployment_weight,
             ),
             features,
             inputs["labels"],
@@ -304,6 +427,7 @@ def main() -> None:
 
         outputs = {
             "final_scores.csv": final_scores,
+            "inspection_candidates.csv": inspection_candidates,
             "no_consumption_flags.csv": flags,
             "labelled_cv_summary.csv": report.labelled_summary,
             "labelled_positive_ranks.csv": report.positive_rank_summary,
@@ -311,6 +435,7 @@ def main() -> None:
             "blend_weight_selections.csv": blend_cv.weight_selections,
             "blend_weight_summary.csv": blend_cv.weight_summary,
             "forward_check_june30.csv": june_forward,
+            "temporal_holdout_summary.csv": temporal_summary,
             "top20_false_positives.csv": false_positives,
         }
         for name, frame in outputs.items():
@@ -346,6 +471,8 @@ def main() -> None:
     )
     print("\nJune 30 forward check:")
     print(june_forward.to_string(index=False))
+    print("\nDate-aware temporal holdout:")
+    print(temporal_summary.round(4).to_string(index=False))
     print("Final output:", SCORES_DIR / "final_scores.csv")
 
 
