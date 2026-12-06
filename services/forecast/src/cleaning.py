@@ -152,3 +152,16 @@ def quarantine_impossible_load(df, log):
     df = log.quarantine(df, df["load_kw"] < 0, "negative_value", step, "load")
     df = log.quarantine(df, df["load_kw"] > ABOVE_LIMIT_KW, "above_limit", step, "load")
     return df
+
+
+def quarantine_above_rated(df, feeders, log):
+    """Step 6: loads above the feeder's rated_kw (but not above 1,000 kW) are spikes.
+
+    Not in docs/data-rules.md yet: real load in this data peaks at 74% of rated_kw,
+    so anything above the rating is bad data.
+    """
+    step = "6 above rated"
+    rated = feeders.set_index("feeder_id")["rated_kw"].astype(float)
+    df = log.quarantine(df, ~df["feeder_id"].isin(rated.index), "unknown_feeder", step, "load")
+    over = df["load_kw"] > df["feeder_id"].map(rated)
+    return log.quarantine(df, over, "above_rated", step, "load")
