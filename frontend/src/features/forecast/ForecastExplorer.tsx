@@ -9,6 +9,9 @@ import { ForecastChart } from "./components/ForecastChart";
 import { PeakSummary } from "./components/PeakMarker";
 import { DegradedNotice, EmptyState, ErrorState, LoadingState } from "./components/QueryState";
 import { SummaryStrip } from "./components/SummaryStrip";
+import { DayErrorCard } from "./components/DayErrorCard";
+import { toChartRows } from "./lib/chartRows";
+import { computeDayError } from "./lib/dayError";
 import { canRetry } from "./lib/errors";
 import { DEFAULT_FEEDER, isFeeder } from "./lib/feeders";
 import { findPeak } from "./lib/peak";
@@ -44,6 +47,7 @@ function ForecastPanel({ feeder }: { feeder: string }) {
       {asOf && <p className="text-xs text-esy-text">Forecast made at {formatIstDateTime(asOf)} for the next {points.length} hours.</p>}
       {points.length < 24 && <DegradedNotice title={`Only ${points.length} of 24 hours were returned.`} />}
       <ForecastChart points={points} actuals={actuals.data?.points} modelVersion={version}>{peak ? peakMarkerLayers(peak) : null}</ForecastChart>
+      {actuals.data && <DayErrorCard error={computeDayError(toChartRows(points, actuals.data.points))} modelVersion={version} />}
     </div>
   );
 }
