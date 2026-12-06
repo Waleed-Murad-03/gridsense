@@ -48,12 +48,17 @@ PAST_ONLY = ["load_kw", "is_outage", "load_is_estimated"]   # only known once an
 OUTPUT_COLUMNS = ["feeder_id", "target_ts", "predicted_kw", "model_version"]
 
 
+class MissingDataError(ValueError):
+    """The input data is incomplete for this forecast (never guessed or filled with zero)."""
+
+
 @lru_cache(maxsize=4)
-def load_model(model_version=DEFAULT_VERSION):
+def load_model(model_version=DEFAULT_VERSION, models_dir=None):
     """Model, settings and scaler saved by src/package_models.py (cached after first use)."""
-    folder = MODELS / model_version
+    models_dir = Path(models_dir) if models_dir else MODELS
+    folder = models_dir / model_version
     if not (folder / "model.pt").exists():
-        raise FileNotFoundError(f"no saved model '{model_version}' in {MODELS} "
+        raise FileNotFoundError(f"no saved model '{model_version}' in {models_dir} "
                                 f"(create it with: python src/package_models.py --v1 / --full)")
     cfg = json.loads((folder / "config.json").read_text())
     scaler = json.loads((folder / "scaler.json").read_text())
@@ -85,7 +90,7 @@ def _window(table, feeder_id, t, scaler):
     """X_past (1,168,10) and X_future (1,24,7), built exactly as in training."""
     missing_cols = [c for c in NEEDED if c not in table.columns]
     if missing_cols:
-        raise ValueError(f"input table lacks columns {missing_cols}")
+        raise MissingDataError(f"input table lacks columns {missing_cols}")
     hours = pd.date_range(t - pd.Timedelta(hours=LOOKBACK), periods=LOOKBACK + HORIZON, freq="h")
     g = table[table["feeder_id"] == feeder_id].copy()
     g["ts_start"] = pd.to_datetime(g["ts_start"], utc=True)
@@ -94,15 +99,15 @@ def _window(table, feeder_id, t, scaler):
 
     absent = g["feeder_id"].isna()
     if absent.any():
-        raise ValueError(f"{feeder_id}: {int(absent.sum())} of the {len(hours)} hours needed "
+        raise MissingDataError(f"{feeder_id}: {int(absent.sum())} of the {len(hours)} hours needed "
                          f"({hours[0]:%Y-%m-%d %H:%M} to {hours[-1]:%Y-%m-%d %H:%M} UTC) are not in the table")
     for c in PAST_ONLY:
         if g.loc[past, c].isna().any():
-            raise ValueError(f"{feeder_id}: '{c}' is empty for {int(g.loc[past, c].isna().sum())} hour(s) of the "
+            raise MissingDataError(f"{feeder_id}: '{c}' is empty for {int(g.loc[past, c].isna().sum())} hour(s) of the "
                              "168-hour look-back; the model needs a complete week (never filled with zero)")
     for c in ["temp_c", "hour_ist", "dow_ist", "is_weekend", "is_holiday"]:
         if g[c].isna().any():
-            raise ValueError(f"{feeder_id}: '{c}' is empty for {int(g[c].isna().sum())} hour(s); temperature and "
+            raise MissingDataError(f"{feeder_id}: '{c}' is empty for {int(g[c].isna().sum())} hour(s); temperature and "
                              "calendar are needed for the look-back and all 24 forecast hours")
 
     # Load and its flags are never read for the forecast hours (see tests/test_no_leakage.py);
@@ -122,10 +127,16 @@ def _window(table, feeder_id, t, scaler):
 def predict_next_24h(feeder_id, forecast_time, model_version=DEFAULT_VERSION, table=None):
     """The next 24 hourly forecasts for one feeder, made at `forecast_time`."""
     model, cfg, scaler = load_model(model_version)
+    return forecast_with_model(model, cfg, scaler, feeder_id, forecast_time,
+                               _default_table() if table is None else table)
+
+
+def forecast_with_model(model, cfg, scaler, feeder_id, forecast_time, table):
+    """Same as predict_next_24h, for a model that is already loaded (the API loads it once)."""
     if feeder_id not in scaler["feeder_index"]:
         raise ValueError(f"unknown feeder_id {feeder_id!r}; expected one of {list(scaler['feeder_index'])}")
     t = _forecast_time_utc(forecast_time, cfg["forecast_origins_ist"])
-    x_past, x_future, targets = _window(_default_table() if table is None else table, feeder_id, t, scaler)
+    x_past, x_future, targets = _window(table, feeder_id, t, scaler)
     with torch.no_grad():
         scaled = model(torch.from_numpy(x_past), torch.from_numpy(x_future),
                        torch.tensor([scaler["feeder_index"][feeder_id]]))[0].numpy()
