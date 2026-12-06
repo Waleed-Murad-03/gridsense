@@ -1,0 +1,21 @@
+table,rule,rows,detail
+meter_readings,rows read from the standard cleaning,3874883,
+meter_readings,A1: off-the-hour readings moved into their hour slot,19359,"(:15 6,405, :30 6,454, :45 6,500)"
+meter_readings,readings that collide with another reading in the same slot,0,
+meter_readings,empty values (slot becomes a hole),3806,
+meter_readings,A2: spikes above 10x own median quarantined,22,| meters affected 17
+meter_readings,"A4: hours interpolated (holes of 1-2 h), is_estimated = true",53529,
+masks,feeder-wide events,23,"{'zero_feeder_wide': 20, 'missing_feeder_wide': 3}"
+masks,feeder-hours masked,130,
+holidays,dates in holiday table,13,| dip visible: 5
+holidays,unexplained dip days (not masked),2,
+meter_readings,holes longer than 2 h left empty (gap log),198,"{'feeder_wide': 149, 'single_meter': 49}"
+feeder_load,rows read from the standard cleaning,181801,
+feeder_load,"hours interpolated, is_estimated = true",2110,
+feeder_load,holes left empty,121,
+weather,rows read from the standard cleaning,60297,
+weather,A3: duplicates removed (keep last),180,
+weather,A3: implausible values (outside 5.0-45.0 C or 0-100 %) quarantined,30,
+weather,"hours interpolated, is_estimated = true",1257,
+weather,holes left empty,0,
+inspections,labels,84,"{'no_issue': 60, 'false_positive': 14, 'confirmed': 10}"

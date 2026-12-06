@@ -1,0 +1,14 @@
+date,name,source,weekday,ratio_household,ratio_commercial,ratio_industrial,dip_seen_in_data,mask_for_features
+2024-01-01,New Year's Day,added by the squad (not gazetted),Monday,1.12,0.34,0.46,True,True
+2024-01-26,Republic Day,gazetted,Friday,1.19,0.37,0.45,True,True
+2024-03-25,Holi,gazetted,Monday,1.2,0.37,0.45,True,True
+2024-03-29,Good Friday,gazetted,Friday,1.03,1.04,1.01,False,True
+2024-04-11,Id-ul-Fitr,gazetted,Thursday,1.2,0.37,0.46,True,True
+2024-04-17,Ram Navami,gazetted,Wednesday,1.03,1.02,1.0,False,True
+2024-04-21,Mahavir Jayanti,gazetted,Sunday,1.06,1.07,1.0,False,True
+2024-05-23,Buddha Purnima,gazetted,Thursday,1.02,1.02,1.02,False,True
+2024-06-17,Bakrid / Id-ul-Zuha,gazetted,Monday,1.0,1.01,1.01,False,True
+2024-07-17,Muharram,gazetted,Wednesday,0.97,0.98,1.01,False,True
+2024-08-15,Independence Day,gazetted,Thursday,1.09,0.34,0.45,True,True
+2024-08-26,Janmashtami (Vaishnava),gazetted,Monday,0.93,0.94,1.0,False,True
+2024-09-16,Milad-un-Nabi / Id-e-Milad,gazetted,Monday,0.97,0.97,1.02,False,True
