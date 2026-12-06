@@ -5,6 +5,7 @@ thread pool instead of blocking the event loop.
 """
 import logging
 import math
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -23,11 +24,15 @@ HORIZON_MAX = 24
 
 def _forecast_rows(request: Request, feeder_id: str):
     forecaster, repo, t = deps.forecaster(request), deps.repository(request), deps.as_of(request)
+    start = time.perf_counter()                       # forecast time for /metrics: input read + model run
     model_input = repo.model_input(feeder_id, t, int(forecaster.config["lookback_hours"]), forecaster.horizon_hours)
     try:
-        return forecaster.forecast(feeder_id, t, model_input), forecaster, t
+        rows = forecaster.forecast(feeder_id, t, model_input)
     except MissingDataError as e:
+        request.app.state.metrics.record_forecast(time.perf_counter() - start, ok=False)
         raise APIError(503, "insufficient_data", f"cannot forecast {feeder_id} at {t.isoformat()}: {e}") from None
+    request.app.state.metrics.record_forecast(time.perf_counter() - start)
+    return rows, forecaster, t
 
 
 @router.get("/summary", response_model=ForecastSummary, responses=ERRORS,

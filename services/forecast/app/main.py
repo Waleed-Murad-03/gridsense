@@ -10,7 +10,7 @@ from fastapi import FastAPI
 
 from app.api import system
 from app.api.v1 import forecast
-from app.core import errors
+from app.core import errors, metrics
 from app.core.settings import Settings
 from app.repositories.forecast_data import ProcessedFileRepository
 from app.services.accuracy import AccuracyService
@@ -64,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for name in ("forecaster", "repository", "as_of", "accuracy"):
         setattr(app.state, name, None)
     errors.install(app)
+    metrics.install(app)                  # after errors: the outer layer, sees every final status
     app.include_router(system.router)
     app.include_router(forecast.router)
     return app
