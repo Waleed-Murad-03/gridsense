@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import pandas as pd
 import torch
 
-from predict import MissingDataError, forecast_with_model, load_model  # src/
+from predict import MissingDataError, _forecast_time_utc, forecast_with_model, load_model  # src/
 
 torch.set_num_threads(2)   # inference is tiny; leave CPU for other requests
 
@@ -46,4 +46,15 @@ class ForecastService:
         return forecast_with_model(self.model, self.config, self.scaler, feeder_id, forecast_time, model_input)
 
 
-__all__ = ["ForecastService", "MissingDataError"]
+def resolve_as_of(setting: str | None, repository, forecaster: ForecastService) -> pd.Timestamp:
+    """The service's "now" = the forecast time used by every forecast route.
+
+    FORECAST_AS_OF if set (with a time zone, at 00/06/12/18 India time); otherwise the last
+    00:00 India time in the data that has temperature for all 24 forecast hours.
+    """
+    if setting:
+        return _forecast_time_utc(setting, forecaster.config["forecast_origins_ist"])
+    return repository.latest_forecast_time(forecaster.horizon_hours)
+
+
+__all__ = ["ForecastService", "MissingDataError", "resolve_as_of"]
