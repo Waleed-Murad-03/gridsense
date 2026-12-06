@@ -114,3 +114,17 @@ def fix_weather_units(df, log):
     df.loc[f, "temp_c"] = (df.loc[f, "temp_c"] - 32) * 5 / 9
     log.count(step, dataset, "F converted to C", f.sum())
     return df
+
+
+MISLABELLED_C_THRESHOLD = 50.0  # no real air temperature here is above ~40 C
+
+
+def fix_mislabelled_celsius(df, log):
+    """Step 3: rows labelled C with values above 50 are really F; convert them.
+
+    Not in docs/data-rules.md yet: found during inspection (30 rows, 53-74 "C").
+    """
+    wrong = (df["unit"] == "C") & (df["temp_c"] > MISLABELLED_C_THRESHOLD)
+    df.loc[wrong, "temp_c"] = (df.loc[wrong, "temp_c"] - 32) * 5 / 9
+    log.count("3 mislabelled C", "weather", "labelled C but really F, converted to C", wrong.sum())
+    return df
