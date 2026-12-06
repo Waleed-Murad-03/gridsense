@@ -7,3 +7,7 @@ baseline_last_week,validation,non_holiday,6.5769
 baseline_last_week,validation,holiday,82.7346
 baseline_last_week,test,non_holiday,5.7428
 baseline_last_week,test,holiday,68.0787
+baseline_ridge,validation,non_holiday,4.5409
+baseline_ridge,validation,holiday,19.4133
+baseline_ridge,test,non_holiday,4.4137
+baseline_ridge,test,holiday,16.0134
