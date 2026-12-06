@@ -1,3 +1,4 @@
 name,cell,hidden,layers,dropout,lr,stride_h,train_windows,n_parameters,epochs_run,best_epoch,best_val_loss,validation_wape,validation_mae_kw,validation_rmse_kw,validation_wape_holiday,validation_wape_F06,train_minutes
 lstm_h64_l1,lstm,64,1,0.1,0.001,24,5376,42913,80,79,0.014156,3.3535,2.3066,3.4952,3.45,2.73,6.6
 lstm_h64_l1_lr3e-3,lstm,64,1,0.1,0.003,24,5376,42913,51,36,0.014211,3.3666,2.3156,3.492,3.51,2.57,6.2
+lstm_h64_l1_long,lstm,64,1,0.1,0.001,24,5376,42913,96,81,0.014121,3.3453,2.301,3.4883,3.47,2.72,10.8
