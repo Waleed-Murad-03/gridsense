@@ -11,6 +11,7 @@ const forecastApi = process.env.FORECAST_API_URL ?? "http://127.0.0.1:8001";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    fs: { allow: [".."] }, // the repo root, so tests can read contracts/api/forecast.yaml
     proxy: {
       "/api/v1/forecast": forecastApi,
       "/ready": forecastApi,
