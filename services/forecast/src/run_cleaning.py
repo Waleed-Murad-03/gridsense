@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from cleaning import (Log, fix_load_units, fix_mislabelled_celsius, fix_timestamps,
-                      fix_weather_units, read_raw)
+                      fix_weather_units, read_raw, remove_duplicates)
 
 REPO = Path(__file__).resolve().parents[3]
 RAW = REPO / "data" / "raw"
@@ -28,6 +28,9 @@ def main():
     load = fix_load_units(load, log)
     weather = fix_weather_units(weather, log)
     weather = fix_mislabelled_celsius(weather, log)
+
+    load = remove_duplicates(load, log, "feeder_id", "load_kw", "load")
+    weather = remove_duplicates(weather, log, "zone", "temp_c", "weather")
 
     with pd.option_context("display.width", 200, "display.max_colwidth", 60):
         print(log.counts_table().to_string(index=False))

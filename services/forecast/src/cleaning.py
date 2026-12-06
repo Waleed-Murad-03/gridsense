@@ -128,3 +128,16 @@ def fix_mislabelled_celsius(df, log):
     df.loc[wrong, "temp_c"] = (df.loc[wrong, "temp_c"] - 32) * 5 / 9
     log.count("3 mislabelled C", "weather", "labelled C but really F, converted to C", wrong.sum())
     return df
+
+
+def remove_duplicates(df, log, key, value, dataset):
+    """Step 4: same key and same hour more than once -> keep the last row in the file.
+
+    The earlier copies go to quarantine with reason "duplicate".
+    """
+    df = df.sort_values("row_number")
+    earlier_copy = df.duplicated([key, "ts_start"], keep="last")
+    differing = (df[df.duplicated([key, "ts_start"], keep=False)]
+                 .groupby([key, "ts_start"])[value].nunique().gt(1).sum())
+    log.count("4 duplicates", dataset, "duplicate groups where copies disagree", differing)
+    return log.quarantine(df, earlier_copy, "duplicate", "4 duplicates", dataset)
