@@ -56,6 +56,22 @@ export interface Accuracy {
   note?: string; // additive
 }
 
+/** contract: components.schemas.ActualPoint (route /api/v1/forecast/{feeder_id}/actuals) */
+export interface ActualPoint {
+  target_ts: string; // ISO 8601, UTC: start of the hour
+  actual_kw: number | null; // measured kW; null = missing hour (never zero-filled)
+  is_outage: boolean | null; // true inside an outage (low load is real); null = no row for this hour
+  is_estimated: boolean | null; // true when the cleaned value was estimated; null = no row
+}
+
+/** contract: components.schemas.Actuals */
+export interface Actuals {
+  feeder_id: FeederId;
+  as_of: string; // UTC: the same first hour as the forecast
+  points: ActualPoint[];
+  note: string; // where the measured load comes from
+}
+
 /** contract: components.schemas.Error */
 export interface ApiErrorBody {
   code: string;

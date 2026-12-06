@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import contractYaml from "../../../../../contracts/api/forecast.yaml?raw";
-import type { Accuracy, ApiErrorBody, Forecast, ForecastSummary, Point, SummaryItem } from "./types";
+import type { Accuracy, ActualPoint, Actuals, ApiErrorBody, Forecast, ForecastSummary, Point, SummaryItem } from "./types";
 
 type RequiredKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? never : K }[keyof T];
 
@@ -14,6 +14,8 @@ const FIELDS = {
   ForecastSummary: ["items", "model_version"] satisfies RequiredKeys<ForecastSummary>[],
   SummaryItem: ["feeder_id", "peak_kw", "peak_ts", "energy_kwh"] satisfies RequiredKeys<SummaryItem>[],
   Accuracy: ["feeder_id", "window", "wape", "rmse", "baselines", "model_version"] satisfies RequiredKeys<Accuracy>[],
+  ActualPoint: ["target_ts", "actual_kw", "is_outage", "is_estimated"] satisfies RequiredKeys<ActualPoint>[],
+  Actuals: ["feeder_id", "as_of", "points", "note"] satisfies RequiredKeys<Actuals>[],
   Error: ["code", "message", "request_id"] satisfies RequiredKeys<ApiErrorBody>[],
 };
 
@@ -41,7 +43,7 @@ const schemas = yamlKeyTree(contractYaml).components.schemas;
 const fieldsOf = (node: Node) => Object.keys(node.properties).sort();
 
 describe("forecast types match contracts/api/forecast.yaml", () => {
-  it.each(["Point", "Forecast", "ForecastSummary", "Accuracy", "Error"] as const)("%s", (name) => {
+  it.each(["Point", "Forecast", "ForecastSummary", "Accuracy", "ActualPoint", "Actuals", "Error"] as const)("%s", (name) => {
     expect(fieldsOf(schemas[name])).toEqual([...FIELDS[name]].sort());
   });
 
@@ -53,6 +55,7 @@ describe("forecast types match contracts/api/forecast.yaml", () => {
     const paths = Object.keys(yamlKeyTree(contractYaml).paths);
     expect(paths).toEqual(expect.arrayContaining([
       "/api/v1/forecast/{feeder_id}", "/api/v1/forecast/summary", "/api/v1/forecast/{feeder_id}/accuracy",
+      "/api/v1/forecast/{feeder_id}/actuals",
     ]));
   });
 });

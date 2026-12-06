@@ -2,10 +2,11 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, apiGet } from "./client";
-import type { Accuracy, AccuracyWindow, FeederId, Forecast, ForecastSummary } from "./types";
+import type { Accuracy, AccuracyWindow, Actuals, FeederId, Forecast, ForecastSummary } from "./types";
 
 export const forecastKeys = {
   forecast: (feeder: FeederId) => ["forecast", "feeder", feeder] as const,
+  actuals: (feeder: FeederId) => ["forecast", "actuals", feeder] as const,
   summary: () => ["forecast", "summary"] as const,
   accuracy: (feeder: FeederId, window: AccuracyWindow) => ["forecast", "accuracy", feeder, window] as const,
 };
@@ -39,6 +40,16 @@ export function useAccuracy(feeder: FeederId, window: AccuracyWindow) {
     queryKey: forecastKeys.accuracy(feeder, window),
     queryFn: ({ signal }) =>
       apiGet<Accuracy>(`/api/v1/forecast/${encodeURIComponent(feeder)}/accuracy?window=${window}`, { signal }),
+    ...common,
+  });
+}
+
+/** Measured load for the same 24 hours as useForecast (the service starts both at as_of). */
+export function useActuals(feeder: FeederId) {
+  return useQuery({
+    queryKey: forecastKeys.actuals(feeder),
+    queryFn: ({ signal }) =>
+      apiGet<Actuals>(`/api/v1/forecast/${encodeURIComponent(feeder)}/actuals?horizon=24`, { signal }),
     ...common,
   });
 }
