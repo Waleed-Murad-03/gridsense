@@ -1,14 +1,16 @@
-"""/health (open), /ready and /model-info (token, any role).
+"""/health and /metrics (open), /ready and /model-info (token, any role).
 
-The contract applies the bearer token to every route; /health is left open on purpose (so
-a container platform can check the process is alive without a token).
+The contract applies the bearer token to every route; /health and /metrics are left open on
+purpose (so a container platform or a metrics scraper can use them without a token). /metrics
+shows only counts and times per route template and the model version: no tokens or feeder data.
 """
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.api import deps
 from app.core.auth import User, current_user
 from app.core.errors import APIError
+from app.core.metrics import CONTENT_TYPE, metrics_response
 from app.schemas import ErrorBody, Health, ModelInfo, Readiness
 
 router = APIRouter(tags=["system"])
@@ -19,6 +21,13 @@ CHECKS = ("forecaster", "repository", "as_of", "accuracy")
 @router.get("/health", response_model=Health, summary="Liveness")
 def health():
     return Health(status="ok")
+
+
+@router.get("/metrics", summary="Request counts, times and model version (Prometheus text format)",
+            response_class=PlainTextResponse,
+            responses={200: {"content": {CONTENT_TYPE.split(";")[0]: {}}, "description": "metrics as text"}})
+def metrics(request: Request):
+    return metrics_response(request)
 
 
 @router.get("/ready", response_model=Readiness, summary="Readiness (dependencies usable)",
