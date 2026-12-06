@@ -6,7 +6,8 @@ Usage (from services/forecast, with the venv active, after run_cleaning.py):
 Reads  data/processed/forecast/clean_load.csv, clean_weather.csv,
        data/raw/feeders.csv, data/raw/holidays.csv (never changed)
 Writes data/processed/forecast/forecast_table.csv.gz
-       (one row per feeder per hour: 12 feeders x 15,336 hours)
+       (one row per feeder per hour: 12 feeders x 15,336 hours,
+        with calendar features in Indian local time)
 """
 from pathlib import Path
 
@@ -62,15 +63,38 @@ def join_tables(load, weather, feeders, holidays):
     return df[columns].sort_values(["feeder_id", "ts_start"]).reset_index(drop=True)
 
 
+def add_calendar(df):
+    """Step 6: calendar features in Indian local time (the daily pattern follows IST).
+
+    hour_ist    0-23, hour of day in IST
+    dow_ist     0 = Monday ... 6 = Sunday, in IST
+    is_weekend  Saturday or Sunday (IST)
+    is_holiday  the IST date is in holidays.csv (illustrative calendar)
+    """
+    local = df["ts_start"].dt.tz_convert(LOCAL_TZ)
+    df["hour_ist"] = local.dt.hour
+    df["dow_ist"] = local.dt.day_of_week
+    df["is_weekend"] = df["dow_ist"] >= 5
+    df["is_holiday"] = df["holiday_name"].notna()
+    return df
+
+
 def main():
     load, weather, feeders, holidays = read_inputs()
     df = join_tables(load, weather, feeders, holidays)
+    df = add_calendar(df)
     df.to_csv(OUT / "forecast_table.csv.gz", index=False)
 
     print(f"rows: {len(df):,} (expected {N_FEEDERS} x {N_HOURS:,} = {N_FEEDERS * N_HOURS:,})")
     print("rows per feeder:", df.groupby("feeder_id").size().unique().tolist())
     print("duplicated feeder-hours:", df.duplicated(["feeder_id", "ts_start"]).sum())
     print("columns:", df.columns.tolist())
+    per_feeder = df[df.feeder_id == "F01"]
+    print("holiday hours per feeder:", int(per_feeder["is_holiday"].sum()),
+          f"({per_feeder['is_holiday'].sum() // 24} days) | all feeders:", int(df["is_holiday"].sum()))
+    print("weekend hours per feeder:", int(per_feeder["is_weekend"].sum()),
+          "| holiday hours that fall on a weekend (per feeder):",
+          int((per_feeder["is_holiday"] & per_feeder["is_weekend"]).sum()))
     print("empty values per column:", {c: int(v) for c, v in df.isna().sum().items() if v})
     return df
 
