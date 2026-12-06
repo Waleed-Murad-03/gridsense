@@ -1,0 +1,88 @@
+"""Cleaning steps for the forecast inputs (feeder load and weather).
+
+Each step takes a DataFrame and returns the cleaned DataFrame. Rows that are
+set aside go into a shared quarantine list, and every step records how many
+rows it changed in a shared counts list, so nothing is removed silently.
+Rules follow docs/data-rules.md.
+"""
+import pandas as pd
+
+LOCAL_TZ = "Asia/Kolkata"
+QUARANTINE_COLUMNS = ["source_file", "row_number", "reason", "raw_row"]
+
+
+class Log:
+    """Collects quarantined rows and per-step counts."""
+
+    def __init__(self):
+        self.quarantined = []  # list of DataFrames with QUARANTINE_COLUMNS
+        self.counts = []       # list of dicts: step, dataset, action, rows
+
+    def count(self, step, dataset, action, rows):
+        self.counts.append(dict(step=step, dataset=dataset, action=action, rows=int(rows)))
+
+    def quarantine(self, df, mask, reason, step, dataset):
+        """Move rows where mask is True out of df and into quarantine."""
+        bad = df.loc[mask, ["source_file", "row_number", "raw_row"]].assign(reason=reason)
+        self.quarantined.append(bad[QUARANTINE_COLUMNS])
+        self.count(step, dataset, f"quarantined: {reason}", len(bad))
+        return df.loc[~mask].copy()
+
+    def quarantine_table(self):
+        if not self.quarantined:
+            return pd.DataFrame(columns=QUARANTINE_COLUMNS)
+        return pd.concat(self.quarantined, ignore_index=True)
+
+    def counts_table(self):
+        return pd.DataFrame(self.counts, columns=["step", "dataset", "action", "rows"])
+
+
+def read_raw(path, source_file):
+    """Read a raw CSV as text, remembering where each row came from.
+
+    row_number is the 1-based data row in the file (the header is not counted).
+    raw_row is the original line, rebuilt from the text values.
+    """
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    columns = list(df.columns)
+    df["raw_row"] = df[columns].agg(",".join, axis=1)
+    df["row_number"] = range(1, len(df) + 1)
+    df["source_file"] = source_file
+    return df
+
+
+def to_utc(series, local_tz=LOCAL_TZ):
+    """Convert a column of mixed-format timestamps to UTC (from docs/data-rules.md)."""
+    s = series.astype(str).str.strip()
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns, UTC]")
+
+    iso = s.str.contains("T")          # ISO: ...+05:30 or ...Z
+    out[iso] = pd.to_datetime(s[iso], utc=True, format="ISO8601", errors="coerce")
+
+    dmy = s.str.contains("/")          # day/month/year, Indian time
+    out[dmy] = (pd.to_datetime(s[dmy], format="%d/%m/%Y %H:%M", errors="coerce")
+                .dt.tz_localize(local_tz).dt.tz_convert("UTC"))
+
+    plain = ~iso & ~dmy                # "2024-01-01 05:30", Indian time
+    out[plain] = (pd.to_datetime(s[plain], errors="coerce")
+                  .dt.tz_localize(local_tz).dt.tz_convert("UTC"))
+    return out
+
+
+def fix_timestamps(df, log, dataset):
+    """Step 1: add ts_start (UTC, start of the hour) from the raw timestamp column."""
+    s = df["timestamp"].str.strip()
+    log.count("1 timestamps", dataset, "converted from ISO with +05:30",
+              s.str.contains(r"T.*\+05:30$").sum())
+    log.count("1 timestamps", dataset, "kept as UTC (ISO with Z)", s.str.endswith("Z").sum())
+    log.count("1 timestamps", dataset, "converted from dd/mm/yyyy (IST)", s.str.contains("/").sum())
+    log.count("1 timestamps", dataset, "converted from yyyy-mm-dd HH:MM (IST)",
+              (~s.str.contains("T") & ~s.str.contains("/")).sum())
+
+    df["ts_start"] = to_utc(df["timestamp"])
+    df = log.quarantine(df, df["ts_start"].isna(), "bad_timestamp", "1 timestamps", dataset)
+
+    # Every hour should start on a whole hour in Indian time.
+    off_hour = df["ts_start"].dt.tz_convert(LOCAL_TZ).dt.minute != 0
+    df = log.quarantine(df, off_hour, "not_on_hour", "1 timestamps", dataset)
+    return df
