@@ -206,3 +206,25 @@ def fill_short_gaps(df, log, key, value_cols, dataset):
     longest = run_len[empty].max() if empty.any() else 0
     log.count(step, dataset, "longest gap left empty (hours)", longest)
     return out
+
+
+def outage_hours(outages):
+    """Every (feeder_id, ts_start) hour touched by an outage. Outage times are IST."""
+    rows = []
+    for o in outages.itertuples():
+        start = pd.Timestamp(o.start_ts, tz=LOCAL_TZ).floor("h")
+        end = pd.Timestamp(o.end_ts, tz=LOCAL_TZ)
+        for t in pd.date_range(start, end - pd.Timedelta(seconds=1), freq="h"):
+            rows.append((o.feeder_id, t.tz_convert("UTC")))
+    return pd.DataFrame(rows, columns=["feeder_id", "ts_start"]).drop_duplicates()
+
+
+def check_outage_zeros(load, outages, log):
+    """Step 8: count zero loads inside and outside outage windows. Changes nothing."""
+    step = "8 outage zeros (check only)"
+    hrs = outage_hours(outages).assign(in_outage=True)
+    zeros = load[load["load_kw"] == 0].merge(hrs, on=["feeder_id", "ts_start"], how="left")
+    inside = zeros["in_outage"].fillna(False).astype(bool)
+    log.count(step, "load", "zero loads kept inside outage windows", inside.sum())
+    log.count(step, "load", "zero loads outside outage windows", (~inside).sum())
+    return load
