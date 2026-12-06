@@ -86,3 +86,31 @@ def fix_timestamps(df, log, dataset):
     off_hour = df["ts_start"].dt.tz_convert(LOCAL_TZ).dt.minute != 0
     df = log.quarantine(df, off_hour, "not_on_hour", "1 timestamps", dataset)
     return df
+
+
+def fix_load_units(df, log):
+    """Step 2a: load_kw as a number in kW (MW rows are multiplied by 1,000)."""
+    step, dataset = "2 units", "load"
+    df["load_kw"] = pd.to_numeric(df["load_kw"], errors="coerce")
+    df = log.quarantine(df, df["load_kw"].isna(), "not_numeric", step, dataset)
+    df = log.quarantine(df, ~df["unit"].isin(["kW", "MW"]), "unknown_unit", step, dataset)
+
+    mw = df["unit"] == "MW"
+    df.loc[mw, "load_kw"] = df.loc[mw, "load_kw"] * 1000
+    log.count(step, dataset, "MW converted to kW (x 1,000)", mw.sum())
+    return df
+
+
+def fix_weather_units(df, log):
+    """Step 2b: temp_c in degrees C (F rows: C = (F - 32) x 5 / 9) and numeric humidity."""
+    step, dataset = "2 units", "weather"
+    df["temp_c"] = pd.to_numeric(df["temp"], errors="coerce")
+    df["humidity_pct"] = pd.to_numeric(df["humidity_pct"], errors="coerce")
+    bad = df["temp_c"].isna() | df["humidity_pct"].isna()
+    df = log.quarantine(df, bad, "not_numeric", step, dataset)
+    df = log.quarantine(df, ~df["unit"].isin(["C", "F"]), "unknown_unit", step, dataset)
+
+    f = df["unit"] == "F"
+    df.loc[f, "temp_c"] = (df.loc[f, "temp_c"] - 32) * 5 / 9
+    log.count(step, dataset, "F converted to C", f.sum())
+    return df

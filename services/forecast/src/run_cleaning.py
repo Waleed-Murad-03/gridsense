@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from cleaning import Log, fix_timestamps, read_raw
+from cleaning import Log, fix_load_units, fix_timestamps, fix_weather_units, read_raw
 
 REPO = Path(__file__).resolve().parents[3]
 RAW = REPO / "data" / "raw"
@@ -23,6 +23,9 @@ def main():
 
     load = fix_timestamps(load, log, "load")
     weather = fix_timestamps(weather, log, "weather")
+
+    load = fix_load_units(load, log)
+    weather = fix_weather_units(weather, log)
 
     with pd.option_context("display.width", 200, "display.max_colwidth", 60):
         print(log.counts_table().to_string(index=False))
