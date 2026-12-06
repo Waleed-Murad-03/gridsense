@@ -7,6 +7,7 @@ This service forecasts the next 24 hours of load (kW) for feeders F01–F12.
 **Where to start**
 - [`MODEL_CARD.md`](MODEL_CARD.md): what the model is, how good it is and its limits.
 - `reports/`: the detailed write-ups and charts.
+- [`docs/`](docs/): why each choice was made ([decision records](docs/decisions/README.md)) and how the data flows ([architecture](docs/architecture.md)).
 
 ## Folder layout
 
