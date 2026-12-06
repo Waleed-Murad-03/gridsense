@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { useAccuracy, useActuals, useForecast, useForecastSummary } from "./api/hooks";
 import { usingDevToken } from "./api/token";
-import type { AccuracyWindow } from "./api/types";
+import type { AccuracyWindow, ActualPoint } from "./api/types";
 import { AccuracyCards, WindowToggle } from "./components/AccuracyCards";
 import { FeederSelector } from "./components/FeederSelector";
 import { ForecastChart } from "./components/ForecastChart";
@@ -33,6 +33,33 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
+type ActualsQuery = ReturnType<typeof useActuals>;
+
+/** What happened to the actual load. The forecast is always shown; only this part reports problems. */
+function ActualsStatus({ feeder, query, aligned, points, modelVersion, forecastPoints }: {
+  feeder: string; query: ActualsQuery; aligned: boolean; points?: ActualPoint[];
+  modelVersion: string; forecastPoints: Parameters<typeof toChartRows>[0];
+}) {
+  if (query.isPending) return <LoadingState label={`Loading the actual load for ${feeder}… (the forecast above is already shown)`} />;
+  if (query.isError) {
+    return (
+      <ErrorState
+        error={query.error}
+        what={`the actual load for ${feeder}`}
+        title={`Actual load unavailable for ${feeder}: the forecast is still shown.`}
+        onRetry={canRetry(query.error) ? () => void query.refetch() : undefined}
+      />
+    );
+  }
+  if (!aligned) {
+    return <DegradedNotice title="Actual load not shown: it covers different hours from the forecast.">Reload the page; if it stays, report it.</DegradedNotice>;
+  }
+  if (!points || !points.some((p) => p.actual_kw !== null)) {
+    return <EmptyState>No measured load for these hours yet (they may not have happened), so the forecast is shown alone.</EmptyState>;
+  }
+  return <DayErrorCard error={computeDayError(toChartRows(forecastPoints, points))} modelVersion={modelVersion} />;
+}
+
 function ForecastPanel({ feeder }: { feeder: string }) {
   const q = useForecast(feeder);
   const actuals = useActuals(feeder); // separate request: the forecast never waits for it
@@ -41,13 +68,15 @@ function ForecastPanel({ feeder }: { feeder: string }) {
   const { points, model_version: version, as_of: asOf } = q.data;
   if (points.length === 0) return <EmptyState>The service returned no forecast hours for {feeder}.</EmptyState>;
   const peak = findPeak(points);
+  const aligned = !actuals.data || !asOf || Date.parse(actuals.data.as_of) === Date.parse(asOf); // same first hour
+  const actualPoints = aligned ? actuals.data?.points : undefined;
   return (
     <div className="flex flex-col gap-3">
       <PeakSummary peak={peak} modelVersion={version} />
       {asOf && <p className="text-xs text-esy-text">Forecast made at {formatIstDateTime(asOf)} for the next {points.length} hours.</p>}
       {points.length < 24 && <DegradedNotice title={`Only ${points.length} of 24 hours were returned.`} />}
-      <ForecastChart points={points} actuals={actuals.data?.points} modelVersion={version}>{peak ? peakMarkerLayers(peak) : null}</ForecastChart>
-      {actuals.data && <DayErrorCard error={computeDayError(toChartRows(points, actuals.data.points))} modelVersion={version} />}
+      <ForecastChart points={points} actuals={actualPoints} modelVersion={version}>{peak ? peakMarkerLayers(peak) : null}</ForecastChart>
+      <ActualsStatus feeder={feeder} query={actuals} aligned={aligned} points={actualPoints} modelVersion={version} forecastPoints={points} />
     </div>
   );
 }

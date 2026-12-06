@@ -29,14 +29,14 @@ export function DegradedNotice({ title, children }: { title: string; children?: 
   );
 }
 
-export function ErrorState({ error, what, onRetry }: { error: unknown; what: string; onRetry?: () => void }) {
+export function ErrorState({ error, what, onRetry, title }: { error: unknown; what: string; onRetry?: () => void; title?: string }) {
   const api = error instanceof ApiError ? error : null;
   const message = error instanceof Error ? error.message : "Unknown error.";
   const failedChecks = api?.checks ? Object.entries(api.checks).filter(([, v]) => v !== "ok") : [];
   return (
     <div role="alert" className={`${NOTICE} border-l-esy-dark`}>
-      <p className="font-semibold text-esy-dark">{errorTitle(error)}: could not load {what}.</p>
-      <p className="mt-1">{message}</p>
+      <p className="font-semibold text-esy-dark">{title ?? `${errorTitle(error)}: could not load ${what}.`}</p>
+      <p className="mt-1">{title ? `${errorTitle(error)}. ${message}` : message}</p>
       {failedChecks.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
           {failedChecks.map(([name, state]) => <li key={name}><strong>{name}</strong>: {state}</li>)}
