@@ -12,8 +12,9 @@ This service forecasts the next 24 hours of load (kW) for feeders F01–F12.
 
 | Path | What |
 |---|---|
-| `src/` | All code (the order to run it is below) |
-| `tests/` | `test_no_leakage.py` (leak check), `test_predict.py` (predict function) |
+| `src/` | Data, training and evaluation code (the order to run it is below) |
+| `app/` | The FastAPI forecast service (see "Run the forecast API" below) |
+| `tests/` | `test_no_leakage.py` (leak check), `test_predict.py` (predict function), `test_api.py` (API) |
 | `reports/` | Write-ups (`*.md`), `figures/` (charts), `results/` (score tables) |
 | `models/` | Saved models. **Not in git** (created by training) |
 | `mlflow.db`, `mlruns/` | Local MLflow tracking. **Not in git** |
@@ -32,7 +33,7 @@ Everything runs on a CPU (no GPU needed). All commands are for **PowerShell, run
 ```powershell
 git clone https://github.com/Waleed-Murad-03/gridsense.git
 cd gridsense
-git checkout diya-forecast-model        # or main, once merged
+git checkout main
 cd services/forecast
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -112,6 +113,107 @@ df = predict_next_24h("F06", "2024-09-29T00:00+05:30")
 
 ```powershell
 mlflow ui --backend-store-uri sqlite:///mlflow.db    # then open http://127.0.0.1:5000, experiment "gridsense-forecast"
+```
+
+## Run the forecast API locally
+
+The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
+
+**What it needs:**
+- the saved models from step 5 (`lstm-v1-full` and `lstm-v1`)
+- the rolling-origin predictions from step 4 (`models/rolling/`)
+- the processed data
+
+### Settings (environment variables)
+
+| Variable | Meaning | Default (local use only) |
+|---|---|---|
+| `FORECAST_ENV` | `local`, or anything else for a real deployment | `local` |
+| `FORECAST_JWT_SECRET` | The secret used to check tokens; it must match what the Platform login signs with | A development secret; **refused unless `FORECAST_ENV=local`** |
+| `FORECAST_MODEL_DIR` | The folder with `lstm-v1-full/`, `lstm-v1/` and `rolling/` | `services/forecast/models` |
+| `FORECAST_MODEL_VERSION` | The model that makes the forecasts | `lstm-v1-full` |
+| `FORECAST_SCORED_MODEL_VERSION` | The model whose test scores the accuracy route shows | `lstm-v1` |
+| `FORECAST_DATA_DIR` | The processed data | `data/processed/forecast` |
+| `FORECAST_AS_OF` | The service's "now": the forecast time, with a time zone, at 00:00, 06:00, 12:00 or 18:00 India time, e.g. `2024-09-29T00:00+05:30` | Empty = **the last midnight in the data with 24 h of weather**: 30 Sep 2024 00:00 India time |
+
+**Why `FORECAST_AS_OF`:**
+- The data ends on 30 Sep 2024, so using the real clock would mean forecasting days that have no data.
+- The default picks the newest forecast the data allows. 30 Sep is also a day `lstm-v1-full` never trained on.
+- Set it to any earlier allowed time to replay a past day.
+
+**Set the variables:** copy `.env.example` to `.env`, which git ignores, and fill it in. For example:
+
+```powershell
+Copy-Item .env.example .env
+python -c "import secrets; print('FORECAST_JWT_SECRET=' + secrets.token_urlsafe(32))"   # paste into .env
+```
+
+### Start the service
+
+```powershell
+uvicorn app.main:app --host 127.0.0.1 --port 8001 --env-file .env
+```
+
+**At startup** it loads the model, the data and the accuracy tables once, which takes about 12 seconds. The log shows the forecast time it uses.
+
+**Interactive docs:** http://127.0.0.1:8001/docs. Click **Authorize** and paste a token.
+
+### Get a test token
+
+The Platform login (`POST /api/v1/auth/login`) is not built yet, so make a local token signed with the same secret (it reads `.env` like uvicorn does):
+
+```powershell
+$op = python -m app.core.auth --role operator      # roles: operator, engineer, planner, admin
+$pl = python -m app.core.auth --role planner --minutes 120
+```
+
+**Token format:**
+- a JWT signed with HS256 using `FORECAST_JWT_SECRET`
+- claims `sub` (the user), `role` and `exp` (the expiry time)
+- sent as `Authorization: Bearer <token>`
+
+**Where the checking code is:** only in `app/core/auth.py`. When the Platform squad's tokens are ready, only that file changes.
+
+### Routes and example requests
+
+| Route | Token role | Example |
+|---|---|---|
+| `GET /health` | none | `curl.exe http://127.0.0.1:8001/health` |
+| `GET /ready` | any | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/ready` |
+| `GET /model-info` | any | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/model-info` |
+| `GET /api/v1/forecast/{feeder_id}?horizon=1..24` | operator | `curl.exe -H "Authorization: Bearer $op" "http://127.0.0.1:8001/api/v1/forecast/F06?horizon=24"` |
+| `GET /api/v1/forecast/summary` | operator | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/api/v1/forecast/summary` |
+| `GET /api/v1/forecast/{feeder_id}/accuracy?window=test\|rolling` | operator, planner | `curl.exe -H "Authorization: Bearer $pl" "http://127.0.0.1:8001/api/v1/forecast/F06/accuracy?window=test"` |
+
+In PowerShell, use `curl.exe`, not `curl`, which is an alias for a different command.
+
+**Forecasts**
+- Forecasts come from `lstm-v1-full` and always include `model_version`.
+- `points` are hourly, `target_ts` is in UTC and `predicted_kw` is in kW.
+- The summary is for the India-time day starting at the forecast time: each feeder's peak kW, the time of the peak, and its energy in kWh.
+
+**Accuracy** comes from `lstm-v1`, the scored model, on days it never saw. It is computed at startup from the saved models and processed data, using the same scoring as the reports:
+- `window=test` covers 1 Jul – 29 Sep 2024.
+- `window=rolling` covers the 6 rolling-origin cut-offs pooled.
+- WAPE is in %, RMSE in kW, and the baselines are same hour yesterday, same hour last week and Ridge.
+
+**Errors** always look like `{"code", "message", "request_id"}`:
+
+| Status | When |
+|---|---|
+| 401 | No token, a bad token or an expired token |
+| 403 | Your role isn't allowed on this route |
+| 404 | Unknown feeder |
+| 422 | Bad `horizon` or `window` |
+| 503 | Not ready, or not enough data: a forecast is never guessed or filled with zero |
+
+**Request IDs:** send `X-Request-ID` to trace a request; the service returns one either way and logs it.
+
+### Test the service
+
+```powershell
+pytest                    # all tests: leak check, predict function and API (about 25 s)
+pytest tests/test_api.py  # only the API tests
 ```
 
 ## Model versions
