@@ -5,7 +5,7 @@ import { cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, vi } from "vitest";
 
-import type { Accuracy, Forecast, ForecastSummary } from "../api/types";
+import type { Accuracy, ActualPoint, Actuals, Forecast, ForecastSummary } from "../api/types";
 
 afterEach(() => {
   cleanup();
@@ -48,6 +48,19 @@ export function makeForecast(feeder = "F01", peakHour = 14, peakKw = 55.1): Fore
     points: Array.from({ length: 24 }, (_, h) => ({
       target_ts: new Date(start + h * 3_600_000).toISOString().replace(".000Z", "Z"),
       predicted_kw: h === peakHour ? peakKw : 20 + h,
+    })),
+  };
+}
+
+/** Measured load for the same 24 hours as makeForecast; override single hours with `patch`. */
+export function makeActuals(feeder = "F01", patch: Record<number, Partial<ActualPoint>> = {}): Actuals {
+  const f = makeForecast(feeder);
+  return {
+    feeder_id: feeder,
+    as_of: f.as_of ?? "",
+    note: "Measured load from test data.",
+    points: f.points.map((p, h) => ({
+      target_ts: p.target_ts, actual_kw: p.predicted_kw + (h % 2 === 0 ? 2 : -1), is_outage: false, is_estimated: false, ...patch[h],
     })),
   };
 }
