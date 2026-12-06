@@ -20,9 +20,29 @@ The training entrypoint expects the standard cleaning outputs in
 `services/anomaly/src/03_anomaly_prep.py`.
 
 The final ranking is written to `data/processed/anomaly/scores/final_scores.csv`.
-Supporting evaluation tables and no-consumption flags are written beside it.
+`inspection_candidates.csv` contains candidate sets for K=20, 30, and 50: each
+set includes the top K-5 meters plus five distinct random meters from the
+remaining ranking. The random sample is repeatable with the configured seed.
+Supporting evaluation tables and no-consumption flags are written beside them.
 MLflow's local store is `services/anomaly/mlruns`; it contains model artifacts
 and a SQLite tracking database, and is excluded from Git.
+The supervised blend weight is selected from nested out-of-fold evaluation on
+each training run, so it can change as more inspection labels become available.
+
+## Temporal evaluation
+
+The June 30 forward check counts only confirmed inspections after June 30.
+The supervised temporal holdout uses features through August 10, trains and
+selects the blend using inspections dated on or before that cutoff, and
+evaluates only inspections after it. Its current split has 58 training
+inspections (6 confirmed) and 26 holdout inspections (4 confirmed).
+
+Holdout ROC-AUC and PR-AUC are calculated only over future inspected meters.
+Top-k metrics count future confirmed meters in the full 600-meter ranking and
+report recall; they do not treat uninspected meters as verified negatives.
+These small cohorts are exploratory. Training features are built at the
+common cutoff and can include readings after earlier training inspections, so
+inspection or repair effects may still influence those examples.
 
 All reported results use synthetic data and should not be interpreted as
 validated performance on a real electricity network.
