@@ -1,0 +1,19 @@
+training feeder-hours: 131,040; used after leaving out outage/estimated/empty: 129,231
+monthly mean share of rated: min 0.393 (2023-10), max 0.427 (2023-05)
+Z1 weekday profile: peak hour 16 (0.60), low hour 3 (0.25), peak/low 2.4x
+Z2 weekday profile: peak hour 19 (0.62), low hour 3 (0.19), peak/low 3.3x
+Z3 weekday profile: peak hour 14 (0.63), low hour 3 (0.18), peak/low 3.5x
+Z4 weekday profile: peak hour 14 (0.63), low hour 3 (0.25), peak/low 2.5x
+mean share by weekday (no holidays): Mon 0.434, Tue 0.436, Wed 0.435, Thu 0.434, Fri 0.435, Sat 0.367, Sun 0.367
+weekday holiday vs normal mean share: 0.262 vs 0.435 (-40%); normal Sunday 0.367
+holiday days in training: 14 (12 on weekdays)
+Z1 daily temp vs load share (normal weekdays): r = 0.72; humidity r = -0.54; temp-humidity r = -0.78
+Z2 daily temp vs load share (normal weekdays): r = 0.71; humidity r = -0.48; temp-humidity r = -0.73
+Z3 daily temp vs load share (normal weekdays): r = 0.90; humidity r = -0.70; temp-humidity r = -0.79
+Z4 daily temp vs load share (normal weekdays): r = 0.74; humidity r = -0.58; temp-humidity r = -0.82
+linear R2 (hour x feeder + weekday + holiday): 0.946; + temperature: 0.953; + humidity: 0.953 (humidity adds +0.0000)
+feeder correlation: min 0.51, median 0.91, max 0.99
+mean share of rated per feeder: F01 0.43, F02 0.43, F03 0.44, F04 0.42, F05 0.42, F06 0.36, F07 0.36, F08 0.40, F09 0.41, F10 0.41, F11 0.42, F12 0.43
+99th pct share per feeder: F01 0.68, F02 0.65, F03 0.66, F04 0.65, F05 0.67, F06 0.65, F07 0.67, F08 0.68, F09 0.68, F10 0.64, F11 0.69, F12 0.66
+mean correlation same zone 0.96 vs different zone 0.87
+autocorrelation lag 24h 0.899, lag 168h 0.937, lag 336h 0.937; WAPE copy yesterday 10.2%, copy last week 7.0%
