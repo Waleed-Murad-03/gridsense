@@ -1,0 +1,15 @@
+# Forecast service dependencies (Python 3.14). Exact versions from `pip freeze`.
+# Full pinned environment, including sub-dependencies: requirements-lock.txt
+#
+# Setup (PowerShell, from services/forecast):
+#   python -m venv .venv
+#   .venv\Scripts\Activate.ps1
+#   pip install -r requirements.txt
+pandas==3.1.2
+numpy==2.5.5
+matplotlib==3.11.2
+scikit-learn==1.9.1
+torch==2.15.0      # CPU build on Windows (no GPU on this machine)
+mlflow==3.18.0
+jupyter==1.1.1
+ipykernel==7.4.0

@@ -1,0 +1,11 @@
+# Local MLflow tracking store and run artifacts (never commit)
+mlflow.db
+mlruns/
+mlartifacts/
+
+# Trained model files (they go to MLflow, not Git)
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.onnx
