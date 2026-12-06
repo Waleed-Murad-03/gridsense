@@ -69,6 +69,7 @@ class EvaluationTests(unittest.TestCase):
         forward = forward_check(self.unsupervised, self.labels, k_values=(2, 3))
         self.assertEqual(forward.confirmed_in_top_k.tolist(), [2, 2])
         ranked = self.unsupervised[["meter_id", "baseline_reasons"]].copy()
+        ranked["category"] = self.features.category
         ranked["score"] = self.unsupervised.baseline_rank
         ranked["rank"] = ranked.score.rank(method="first", ascending=False).astype(int)
         false_positives = top_false_positives(
