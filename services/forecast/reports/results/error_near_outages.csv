@@ -1,0 +1,6 @@
+group,wape,hours
+1-3 h after an outage,3.002,30
+1-3 h before an outage,3.269,30
+not near an outage,3.392,26114
+no outage in look-back,3.39,24597
+window has an outage in its look-back,3.419,1577
