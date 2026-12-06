@@ -9,7 +9,7 @@ Longer history gives the model more to learn from, but each window needs every o
 ## Options
 - **24 hours (one day):** the shortest look-back, but "yesterday" is often a different kind of day (Friday before Saturday).
 - **168 hours (one week):** every weekday and the weekend once, including the same hour last week.
-- **336 hours (two weeks) or more:** more history, but each window needs more complete data.
+- **Two weeks or more:** more history, but each window needs more complete data.
 
 ## Decision
 The model looks back **168 hours** (one week) before the forecast time, with 10 inputs per hour (`X_past` is 168 × 10).
