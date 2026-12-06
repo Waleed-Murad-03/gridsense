@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
+import type { ActualPoint } from "../api/types";
+import { missingHours, outageRanges, toChartRows, yAxisMax } from "./chartRows";
+import { computeDayError } from "./dayError";
 import { shouldRetry } from "../api/hooks";
 import { canRetry, errorTitle } from "./errors";
 import { FEEDERS, isFeeder } from "./feeders";
@@ -79,5 +82,68 @@ describe("errors and retries", () => {
     expect(canRetry(err(0))).toBe(true);
     expect(canRetry(err(500))).toBe(true);
     expect(canRetry(err(422))).toBe(false);
+  });
+});
+
+describe("forecast and actual rows", () => {
+  const forecast = [pt(1, 10), pt(2, 20), pt(3, 30), pt(4, 40)];
+  const actual = (h: number, kw: number | null, extra: Partial<ActualPoint> = {}): ActualPoint =>
+    ({ target_ts: pt(h, 0).target_ts, actual_kw: kw, is_outage: false, is_estimated: false, ...extra });
+
+  it("matches each forecast hour with the measured load for the same hour", () => {
+    const rows = toChartRows(forecast, [actual(3, 33), actual(1, 11)]);           // order does not matter
+    expect(rows.map((r) => r.actual_kw)).toEqual([11, null, 33, null]);
+    expect(rows.map((r) => r.forecast_kw)).toEqual([10, 20, 30, 40]);
+  });
+
+  it("keeps a missing value as null (a gap), never zero", () => {
+    const rows = toChartRows(forecast, [actual(1, 11), actual(2, null), actual(3, Number.NaN), actual(4, 0)]);
+    expect(rows.map((r) => r.actual_kw)).toEqual([11, null, null, 0]);           // a real 0 stays 0
+    expect(missingHours(rows)).toEqual(["08:00", "09:00"]);                       // 02:30 and 03:30 UTC in IST
+  });
+
+  it("groups consecutive outage hours into ranges", () => {
+    const rows = toChartRows(forecast, [actual(1, 0, { is_outage: true }), actual(2, 0, { is_outage: true }), actual(3, 30), actual(4, 5, { is_outage: true })]);
+    expect(outageRanges(rows)).toEqual([{ from: "07:00", to: "08:00" }, { from: "10:00", to: "10:00" }]);
+    expect(outageRanges(toChartRows(forecast, []))).toEqual([]);
+  });
+
+  it("picks a round kW axis top above every value", () => {
+    expect(yAxisMax(toChartRows(forecast, [actual(4, 47)]))).toBe(60);           // 47 * 1.08 -> 60
+    expect(yAxisMax(toChartRows([pt(1, 180)]))).toBe(200);
+    expect(yAxisMax([])).toBe(10);
+  });
+});
+
+describe("day error (one day, not overall accuracy)", () => {
+  const actual = (h: number, kw: number | null, extra: Partial<ActualPoint> = {}): ActualPoint =>
+    ({ target_ts: pt(h, 0).target_ts, actual_kw: kw, is_outage: false, is_estimated: false, ...extra });
+  const forecast = [pt(1, 10), pt(2, 20), pt(3, 30), pt(4, 40), pt(5, 50)];
+
+  it("computes WAPE and the biggest miss on hours with a value, leaving out missing and outage hours", () => {
+    const rows = toChartRows(forecast, [
+      actual(1, 12),                        // miss -2 (forecast too low)
+      actual(2, null),                      // missing: left out
+      actual(3, 0, { is_outage: true }),    // outage: left out (a 30 kW "miss" that is not normal demand)
+      actual(4, 35),                        // miss +5 (forecast too high)
+      actual(5, 53),                        // miss -3
+    ]);
+    const e = computeDayError(rows);
+    expect(e.hours).toBe(3);
+    expect(e.excludedMissing).toBe(1);
+    expect(e.excludedOutage).toBe(1);
+    expect(e.wape).toBeCloseTo((2 + 5 + 3) / (12 + 35 + 53) * 100, 10);          // 10 %
+    expect(e.biggestMiss).toMatchObject({ hour: "10:00", forecast_kw: 40, actual_kw: 35, diff_kw: 5 });
+  });
+
+  it("takes the earliest hour when two misses are equal", () => {
+    const e = computeDayError(toChartRows(forecast.slice(0, 2), [actual(1, 13), actual(2, 17)]));
+    expect(e.biggestMiss?.hour).toBe("07:00");
+  });
+
+  it("gives no WAPE when nothing can be compared", () => {
+    const none = computeDayError(toChartRows(forecast, [actual(1, null), actual(2, 0, { is_outage: true })]));
+    expect(none).toMatchObject({ hours: 0, wape: null, biggestMiss: null, excludedMissing: 4, excludedOutage: 1 });
+    expect(computeDayError(toChartRows([pt(1, 3)], [actual(1, 0)])).wape).toBeNull();   // nothing to divide by
   });
 });

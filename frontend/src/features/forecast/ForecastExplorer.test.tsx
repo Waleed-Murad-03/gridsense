@@ -91,4 +91,51 @@ describe("ForecastExplorer", () => {
     expect(screen.getByText("No sign-in token configured")).toBeInTheDocument();
     await screen.findByText(PEAK_TEXT);
   });
+
+  it("shows actual against forecast with a day error card", async () => {
+    mockApi();
+    renderWithClient(<ForecastExplorer />);
+    expect(await screen.findByText("Actual load, measured (solid)")).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: /How far off was this forecast/ });
+    expect(within(card).getByText("4.6 %")).toBeInTheDocument();          // 36 kW off out of 789.1 kW measured
+    expect(within(card).getByText("2.0 kW")).toBeInTheDocument();
+    expect(within(card).getByText("24")).toBeInTheDocument();
+    expect(screen.getByText(PEAK_TEXT)).toBeInTheDocument();             // the peak is still the forecast peak
+  });
+
+  it("keeps the forecast while the actual load is loading", async () => {
+    mockApi({ actuals: () => new Promise<Response>(() => {}) as unknown as Response }); // never answers
+    renderWithClient(<ForecastExplorer />);
+    expect(await screen.findByText(PEAK_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(/Loading the actual load for F01/).closest("[role=status]")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Actual load (solid): not shown")).toBeInTheDocument();
+  });
+
+  it("keeps the forecast when the actual load fails, with a clear message and the request ID", async () => {
+    mockApi({ actuals: () => jsonResponse({ code: "actuals_unavailable", message: "measured load for F01 cannot be read right now (OSError)",
+      request_id: "rid-actuals-503" }, 503) });
+    renderWithClient(<ForecastExplorer />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Actual load unavailable for F01: the forecast is still shown.");
+    expect(alert).toHaveTextContent("rid-actuals-503");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByText(PEAK_TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /How far off/ })).not.toBeInTheDocument();
+  });
+
+  it("says so when there is no measured load yet", async () => {
+    const empty = makeActuals();
+    empty.points = empty.points.map((p) => ({ ...p, actual_kw: null, is_outage: null, is_estimated: null }));
+    mockApi({ actuals: () => jsonResponse(empty) });
+    renderWithClient(<ForecastExplorer />);
+    expect(await screen.findByText(/No measured load for these hours yet/)).toBeInTheDocument();
+    expect(screen.getByText(PEAK_TEXT)).toBeInTheDocument();
+  });
+
+  it("does not draw actual load for different hours than the forecast", async () => {
+    mockApi({ actuals: () => jsonResponse({ ...makeActuals(), as_of: "2024-09-28T18:30:00Z" }) });
+    renderWithClient(<ForecastExplorer />);
+    expect(await screen.findByText(/Actual load not shown: it covers different hours/)).toBeInTheDocument();
+    expect(screen.getByText("Actual load (solid): not shown")).toBeInTheDocument();
+  });
 });
