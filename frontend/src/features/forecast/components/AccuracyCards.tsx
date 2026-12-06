@@ -1,10 +1,6 @@
 import type { Accuracy, AccuracyWindow } from "../api/types";
 import { formatIstDate } from "../lib/time";
-
-export const WINDOW_LABELS: Record<AccuracyWindow, string> = {
-  test: "Test period (Jul–Sep 2024)",
-  rolling: "Rolling origin (6 cut-offs)",
-};
+import { WINDOW_LABELS } from "../lib/window";
 
 const BASELINE_LABELS: Record<string, string> = {
   ridge: "Ridge regression",
@@ -12,10 +8,6 @@ const BASELINE_LABELS: Record<string, string> = {
   same_hour_yesterday: "Same hour yesterday",
 };
 const BASELINE_ORDER = ["ridge", "same_hour_last_week", "same_hour_yesterday"];
-
-export function isAccuracyWindow(v: string | null): v is AccuracyWindow {
-  return v === "test" || v === "rolling";
-}
 
 /** Radio group: keyboard-usable (Tab to the group, arrow keys to switch). */
 export function WindowToggle({ value, onChange }: { value: AccuracyWindow; onChange: (w: AccuracyWindow) => void }) {

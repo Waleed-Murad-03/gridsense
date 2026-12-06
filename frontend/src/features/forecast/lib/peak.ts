@@ -1,4 +1,5 @@
 import type { Point } from "../api/types";
+import { formatIstHour } from "./time";
 
 export interface Peak {
   index: number;
@@ -18,4 +19,8 @@ export function findPeak(points: readonly Point[]): Peak | null {
     }
   }
   return best;
+}
+
+export function peakLabel(peak: Peak): string {
+  return `Peak ${formatIstHour(peak.target_ts)} IST · ${peak.predicted_kw.toFixed(1)} kW`;
 }
