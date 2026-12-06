@@ -14,7 +14,7 @@ we have not evaluated.
 
 Usage (from services/forecast, with the venv active):
     python src/package_models.py --v1      # seconds: copy + label + MLflow
-    python src/package_models.py --full    # about 20-25 min on this laptop (CPU)
+    python src/package_models.py --full    # about 19 min on this laptop (CPU)
 
 Saved outside git in services/forecast/models/<version>/: model.pt, config.json,
 scaler.json (and history.csv for the full model). Both are logged to MLflow as runs
