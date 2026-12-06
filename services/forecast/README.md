@@ -181,6 +181,7 @@ $pl = python -m app.core.auth --role planner --minutes 120
 | Route | Token role | Example |
 |---|---|---|
 | `GET /health` | none | `curl.exe http://127.0.0.1:8001/health` |
+| `GET /metrics` | none | `curl.exe http://127.0.0.1:8001/metrics`: request counts per route and status, request and forecast times, model version (Prometheus text format; no tokens or feeder data) |
 | `GET /ready` | any | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/ready` |
 | `GET /model-info` | any | `curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/model-info` |
 | `GET /api/v1/forecast/{feeder_id}?horizon=1..24` | operator | `curl.exe -H "Authorization: Bearer $op" "http://127.0.0.1:8001/api/v1/forecast/F06?horizon=24"` |
