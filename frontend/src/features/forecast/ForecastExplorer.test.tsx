@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ForecastExplorer } from "./ForecastExplorer";
-import { SUMMARY, jsonResponse, makeAccuracy, makeForecast, renderWithClient } from "./test/utils";
+import { SUMMARY, jsonResponse, makeAccuracy, makeActuals, makeForecast, renderWithClient } from "./test/utils";
 
 type Handler = (url: URL) => Response;
 const PEAK_TEXT = "Forecast peak: 55.1 kW at 14:00 IST";
 
-function mockApi(overrides: Partial<Record<"forecast" | "summary" | "accuracy", Handler>> = {}) {
+function mockApi(overrides: Partial<Record<"forecast" | "summary" | "accuracy" | "actuals", Handler>> = {}) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     const url = new URL(input, "http://localhost");
@@ -18,6 +18,8 @@ function mockApi(overrides: Partial<Record<"forecast" | "summary" | "accuracy", 
     if (accuracy) {
       return (overrides.accuracy ?? ((u) => jsonResponse(makeAccuracy(accuracy[1], u.searchParams.get("window") ?? "test"))))(url);
     }
+    const actuals = /^\/api\/v1\/forecast\/(F\d\d)\/actuals$/.exec(url.pathname);
+    if (actuals) return (overrides.actuals ?? (() => jsonResponse(makeActuals(actuals[1]))))(url);
     const forecast = /^\/api\/v1\/forecast\/(F\d\d)$/.exec(url.pathname);
     if (forecast) return (overrides.forecast ?? (() => jsonResponse(makeForecast(forecast[1]))))(url);
     return jsonResponse({ code: "not_found", message: "no route", request_id: "x" }, 404);
@@ -36,7 +38,7 @@ describe("ForecastExplorer", () => {
     expect(screen.getAllByText("lstm-v1-full").length).toBeGreaterThanOrEqual(2); // next to every prediction
     expect(await screen.findByRole("heading", { name: "LSTM (lstm-v1)" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "F12" })).toBeInTheDocument();
-    expect(screen.getByText(/Actual load \(solid\): not available from the API yet/)).toBeInTheDocument();
+    expect(await screen.findByText("Actual load, measured (solid)")).toBeInTheDocument();
     expect(screen.getByText("Development sign-in")).toBeInTheDocument();
   });
 

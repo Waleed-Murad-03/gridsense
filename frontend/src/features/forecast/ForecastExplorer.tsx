@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { useAccuracy, useForecast, useForecastSummary } from "./api/hooks";
+import { useAccuracy, useActuals, useForecast, useForecastSummary } from "./api/hooks";
 import { usingDevToken } from "./api/token";
 import type { AccuracyWindow } from "./api/types";
 import { AccuracyCards, WindowToggle } from "./components/AccuracyCards";
@@ -32,6 +32,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 
 function ForecastPanel({ feeder }: { feeder: string }) {
   const q = useForecast(feeder);
+  const actuals = useActuals(feeder); // separate request: the forecast never waits for it
   if (q.isPending) return <LoadingState label={`Loading the forecast for ${feeder}…`} />;
   if (q.isError) return <ErrorState error={q.error} what={`the forecast for ${feeder}`} onRetry={canRetry(q.error) ? () => void q.refetch() : undefined} />;
   const { points, model_version: version, as_of: asOf } = q.data;
@@ -42,7 +43,7 @@ function ForecastPanel({ feeder }: { feeder: string }) {
       <PeakSummary peak={peak} modelVersion={version} />
       {asOf && <p className="text-xs text-esy-text">Forecast made at {formatIstDateTime(asOf)} for the next {points.length} hours.</p>}
       {points.length < 24 && <DegradedNotice title={`Only ${points.length} of 24 hours were returned.`} />}
-      <ForecastChart points={points} modelVersion={version}>{peak ? peakMarkerLayers(peak) : null}</ForecastChart>
+      <ForecastChart points={points} actuals={actuals.data?.points} modelVersion={version}>{peak ? peakMarkerLayers(peak) : null}</ForecastChart>
     </div>
   );
 }
