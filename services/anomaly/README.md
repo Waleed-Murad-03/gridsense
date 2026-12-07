@@ -61,14 +61,15 @@ Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8002 --env-file .env
 ```
 
-OpenAPI documentation is available at <http://localhost:8002/docs>. To use a
-Platform-issued token, sign in through `POST
-http://localhost:8000/api/v1/auth/login` with your own Platform credentials,
-then set `$token` to the returned `access_token`. Configure
-`ANOMALY_JWT_SECRET` in the local `.env` to the same HS256 signing secret used
-by the Platform issuer; do not commit `.env` or share that secret.
-For local-only testing, the copied forecast auth helper can mint a development
-token with `py -m app.core.auth --role operator --minutes 60 --env-file .env`.
+OpenAPI documentation is available at <http://localhost:8002/docs>. The
+Platform contract defines `POST http://localhost:8000/api/v1/auth/login`; once
+that route is available, sign in with your own Platform credentials and set
+`$token` to its returned `access_token`. The current shared Platform template
+does not yet implement login, so for local integration testing the copied
+forecast auth helper can mint a token with
+`py -m app.core.auth --role operator --minutes 60 --env-file .env`. Configure
+`ANOMALY_JWT_SECRET` in `.env` to the same HS256 signing secret as the issuer;
+do not commit `.env` or share that secret.
 
 PowerShell examples:
 
