@@ -53,6 +53,17 @@ paths:
         schema:
           type: string
         description: ISO date
+      - name: selection
+        in: query
+        schema:
+          type: string
+          enum: [ranked, inspection_queue]
+          default: ranked
+        description: >
+          Below top_k 20, inspection queue mode uses ranked picks only.
+          At top_k 20 or above, it reserves up to five places for random
+          audit picks from the remaining eligible meters and fills the
+          other places by rank.
   /api/v1/anomalies/{meter_id}:
     get:
       summary: Meter history, features and peer comparison
@@ -142,10 +153,19 @@ paths:
   /api/v1/anomalies/{meter_id}/feedback:
     post:
       summary: Record an inspection outcome (creates a label)
-      description: 'Roles: operator'
+      description: >
+        Requires the operator role. The retry key is meter_id, inspected_on,
+        and inspector. An identical outcome and notes return the existing
+        inspection. Reusing that key with a different outcome or notes conflicts.
       responses:
+        '200':
+          description: Identical retry returns the original inspection with created set to false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
         '201':
-          description: OK
+          description: Inspection recorded
           content:
             application/json:
               schema:
@@ -158,6 +178,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           description: Role not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The inspection key is already associated with a different outcome or notes
           content:
             application/json:
               schema:
@@ -204,6 +230,7 @@ components:
   schemas:
     Anomaly:
       type: object
+      required: [meter_id]
       properties:
         meter_id: &id001
           type: string
@@ -219,8 +246,15 @@ components:
         scored_at:
           type: string
           format: date-time
+        feeder_id: *id001
+        category: *id001
+        selection_method:
+          type: string
+          enum: [top_ranked, random_exploration]
+          description: Present for inspection queue rows only.
     AnomalyList:
       type: object
+      required: [items]
       properties:
         items:
           type: array
@@ -229,6 +263,7 @@ components:
         model_version: *id001
     AnomalyDetail:
       type: object
+      required: [meter_id]
       properties:
         meter_id: *id001
         feeder_id: *id001
@@ -241,6 +276,28 @@ components:
           items: *id002
         features:
           type: object
+          additionalProperties:
+            anyOf:
+            - {type: number, nullable: true}
+            - {type: boolean}
+        sanctioned_kw: *id002
+        score: *id002
+        rank: {type: integer}
+        reasons:
+          type: array
+          items: *id001
+        history_daily:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyHistoryPoint'
+    DailyHistoryPoint:
+      type: object
+      properties:
+        day: {type: string, format: date}
+        kwh_mean: {type: number, nullable: true}
+        peer_p10: *id002
+        peer_median: *id002
+        peer_p90: *id002
     MeterHistory:
       type: object
       required: [meter_id, days]
@@ -279,6 +336,7 @@ components:
           description: Number of complete peer meters for the date, excluding the selected meter.
     FeedbackIn:
       type: object
+      required: [outcome, inspector, inspected_on]
       properties:
         outcome:
           type: string
@@ -289,11 +347,19 @@ components:
           - access_denied
         inspector: *id001
         notes: *id001
+        inspected_on:
+          type: string
+          format: date
+          description: Required inspection date in Asia/Kolkata. Part of the retry key.
     Feedback:
       type: object
+      required: [inspection_id, status]
       properties:
         inspection_id: *id001
         status: *id001
+        label_id: *id001
+        created: {type: boolean}
+        used_for_training: {type: boolean}
     Error:
       type: object
       required:

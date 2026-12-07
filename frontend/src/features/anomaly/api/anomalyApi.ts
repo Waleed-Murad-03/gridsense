@@ -16,7 +16,7 @@ export function getAnomalies(
   sinceDate: string,
   signal?: AbortSignal,
 ): Promise<AnomalyList> {
-  const query = new URLSearchParams({ top_k: String(topK) });
+  const query = new URLSearchParams({ top_k: String(topK), selection: "inspection_queue" });
   if (feederId) query.set("feeder_id", feederId);
   if (sinceDate) query.set("since", `${sinceDate}T00:00:00+05:30`);
   return apiGet<AnomalyList>(`/api/v1/anomalies?${query}`, {

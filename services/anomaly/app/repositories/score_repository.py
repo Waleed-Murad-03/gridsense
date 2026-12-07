@@ -30,7 +30,7 @@ class ScoreRepository(Protocol):
     def list_scores(
         self,
         feeder_id: str | None,
-        top_k: int,
+        top_k: int | None,
         since: datetime | None,
     ) -> list[dict[str, Any]]: ...
 
@@ -55,7 +55,7 @@ class StubScoreRepository:
     def list_scores(
         self,
         feeder_id: str | None,
-        top_k: int,
+        top_k: int | None,
         since: datetime | None,
     ) -> list[dict[str, Any]]:
         rows = list(self._scores)
@@ -168,7 +168,7 @@ class CsvScoreRepository:
     def list_scores(
         self,
         feeder_id: str | None,
-        top_k: int,
+        top_k: int | None,
         since: datetime | None,
     ) -> list[dict[str, Any]]:
         rows = self._scores

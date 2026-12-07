@@ -346,16 +346,20 @@ def temporal_holdout_evaluation(
     return pd.DataFrame(rows)
 
 
-def top_false_positives(
+def inspection_review_status(outcomes: pd.Series) -> pd.Series:
+    return outcomes.map({
+        "confirmed": "confirmed_anomaly",
+        "no_issue": "verified_false_positive",
+        "false_positive": "verified_false_positive",
+    }).fillna("unverified_alert")
+
+
+def ranked_inspection_review(
     ranked_scores: pd.DataFrame,
     features: pd.DataFrame,
     labels: pd.DataFrame,
-    *,
-    limit: int = 20,
 ) -> pd.DataFrame:
-    """List highest-ranked non-confirmed meters with category and explanations."""
-    if limit < 1:
-        raise ValueError("limit must be positive")
+    """Keep verified outcomes and unverified alerts distinct, in rank order."""
     if not {"meter_id", "score", "rank"}.issubset(ranked_scores.columns):
         raise ValueError("ranked_scores must contain meter_id, score, and rank")
     outcomes = labels[["meter_id", "outcome"]].copy()
@@ -368,18 +372,33 @@ def top_false_positives(
         validate="one_to_one",
     ).merge(outcomes, on="meter_id", how="left", validate="one_to_one")
     result["label_status"] = result["outcome"].fillna("never_inspected")
-    result = result.loc[result["outcome"].ne("confirmed") | result["outcome"].isna()]
+    result["review_status"] = inspection_review_status(result["outcome"])
     columns = [
         "meter_id",
         "category",
         "rank",
         "score",
         "label_status",
+        "review_status",
         "no_consumption",
     ]
     if "baseline_reasons" in result:
         columns.append("baseline_reasons")
-    return result.sort_values("rank", kind="stable")[columns].head(limit).reset_index(drop=True)
+    return result.sort_values("rank", kind="stable")[columns].reset_index(drop=True)
+
+
+def top_false_positives(
+    ranked_scores: pd.DataFrame,
+    features: pd.DataFrame,
+    labels: pd.DataFrame,
+    *,
+    limit: int = 20,
+) -> pd.DataFrame:
+    """Return only alerts with a verified negative inspection outcome."""
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    review = ranked_inspection_review(ranked_scores, features, labels)
+    return review.loc[review["review_status"].eq("verified_false_positive")].head(limit).reset_index(drop=True)
 
 
 def select_inspection_candidates(

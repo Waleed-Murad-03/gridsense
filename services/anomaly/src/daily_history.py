@@ -117,7 +117,7 @@ def build_daily_history(
             )
             valid &= ~affected
 
-    data["day"] = local_times.dt.tz_localize(None).dt.normalize()
+    data["day"] = data["ts_start"].dt.tz_convert(IST).dt.tz_localize(None).dt.normalize()
     daily = (
         data.loc[valid]
         .groupby(["meter_id", "day"], as_index=False, sort=False)

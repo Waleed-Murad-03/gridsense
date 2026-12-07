@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { anomalyKeys, useSubmitFeedback } from "../api/hooks";
@@ -8,17 +8,12 @@ import type {
   InspectionOutcome,
 } from "../types";
 import { ApiErrorState } from "./ApiState";
+import { todayInKolkata } from "./inspectionDate";
 
 const OPTIONS: { outcome: InspectionOutcome; label: string }[] = [
   { outcome: "confirmed", label: "Confirm anomaly" },
   { outcome: "false_positive", label: "False positive" },
 ];
-
-function todayLocalDate() {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
-}
 
 export function InspectionActions({
   meterId,
@@ -33,7 +28,7 @@ export function InspectionActions({
   const [selectedOutcome, setSelectedOutcome] =
     useState<InspectionOutcome | null>(null);
   const [inspector, setInspector] = useState("");
-  const [inspectedOn, setInspectedOn] = useState(todayLocalDate);
+  const [inspectedOn, setInspectedOn] = useState(todayInKolkata);
   const [notes, setNotes] = useState("");
   const [submissionError, setSubmissionError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<{
@@ -42,6 +37,32 @@ export function InspectionActions({
   } | null>(null);
   const mutation = useSubmitFeedback();
   const queryClient = useQueryClient();
+  const dialogTrigger = useRef<HTMLButtonElement>(null);
+
+  function closeDialog() {
+    setSelectedOutcome(null);
+    requestAnimationFrame(() => dialogTrigger.current?.focus());
+  }
+
+  function handleDialogKeys(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === "Escape" && !mutation.isPending) {
+      event.preventDefault();
+      closeDialog();
+    }
+    if (event.key !== "Tab") return;
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+      "input:not(:disabled), textarea:not(:disabled), button:not(:disabled)",
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && event.target === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && event.target === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,7 +79,7 @@ export function InspectionActions({
       onRecorded(selectedOutcome, result);
       setReceipt({ outcome: selectedOutcome, response: result });
       await queryClient.invalidateQueries({ queryKey: anomalyKeys.lists() });
-      setSelectedOutcome(null);
+      closeDialog();
       setNotes("");
     } catch (error) {
       setSubmissionError(error);
@@ -82,7 +103,8 @@ export function InspectionActions({
             }
             type="button"
             disabled={mutation.isPending}
-            onClick={() => {
+            onClick={(event) => {
+              dialogTrigger.current = event.currentTarget;
               setSubmissionError(null);
               setSelectedOutcome(outcome);
             }}
@@ -116,6 +138,7 @@ export function InspectionActions({
             role="dialog"
             aria-modal="true"
             aria-labelledby="feedback-dialog-title"
+            onKeyDown={handleDialogKeys}
           >
             <h3 id="feedback-dialog-title">
               Confirm {OPTIONS.find((option) => option.outcome === selectedOutcome)?.label.toLowerCase()}
@@ -168,7 +191,7 @@ export function InspectionActions({
                   className="anomaly-button anomaly-button-secondary"
                   type="button"
                   disabled={mutation.isPending}
-                  onClick={() => setSelectedOutcome(null)}
+                  onClick={closeDialog}
                 >
                   Cancel
                 </button>

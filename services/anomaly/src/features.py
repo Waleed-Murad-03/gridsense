@@ -106,17 +106,18 @@ def _filter_valid(
         if not required.issubset(outage_masks.columns):
             raise ValueError(f"outage_masks must contain {sorted(required)}")
         if "feeder_id" in output:
+            positions = output.groupby(output["feeder_id"].astype(str), sort=False).indices
+            keep = valid.to_numpy(copy=True)
             for event in outage_masks.itertuples(index=False):
                 start = pd.to_datetime(event.start_ts, utc=True, errors="coerce")
                 end = pd.to_datetime(event.end_ts, utc=True, errors="coerce")
                 if pd.isna(start) or pd.isna(end) or start >= end:
                     raise ValueError("outage_masks contains invalid intervals")
-                affected = (
-                    output["feeder_id"].astype(str).eq(str(event.feeder_id))
-                    & output[timestamp_column].ge(start)
-                    & output[timestamp_column].lt(end)
-                )
-                valid &= ~affected
+                rows = positions.get(str(event.feeder_id))
+                if rows is not None:
+                    timestamps = output[timestamp_column].iloc[rows]
+                    keep[rows] &= ~timestamps.between(start, end, inclusive="left").to_numpy()
+            valid = keep
 
     return output.loc[valid].copy()
 
@@ -203,6 +204,7 @@ def build_features(
     feeders: pd.DataFrame | None = None,
     outage_masks: pd.DataFrame | None = None,
     holidays: pd.DataFrame | None = None,
+    target_meter_ids: set[str] | None = None,
 ) -> pd.DataFrame:
     """Return one feature row per meter using observations through ``as_of``.
 
@@ -212,6 +214,7 @@ def build_features(
     masked holiday, or within a feeder outage interval are excluded. Pass
     ``feeders`` when ``meters`` does not already include ``zone``; this is
     needed to join each meter to its weather series.
+    For a subset, peer and feeder statistics still use the full population.
     """
     required = {
         "readings": (readings, {"meter_id", "ts_start", "kwh"}),
@@ -303,11 +306,28 @@ def build_features(
     if weather_frame.duplicated(["zone", "ts_start"]).any():
         raise ValueError("valid weather contains duplicate zone/ts_start pairs")
 
-    load_lookup = load_frame.set_index(["feeder_id", "ts_start"])["load_kw"]
-    weather_lookup = weather_frame[["zone", "ts_start", "temp_c"]]
-    grouped = {key: value for key, value in reading_frame.groupby("meter_id", sort=False)}
+    load_columns = ["ts_start", "load_kw"]
+    load_by_feeder = {
+        feeder: group[load_columns]
+        for feeder, group in load_frame.groupby("feeder_id", sort=False)
+    }
+    empty_load = load_frame.loc[:, load_columns].iloc[:0]
+    weather_columns = ["zone", "ts_start", "temp_c"]
+    weather_by_zone = {
+        zone: group[weather_columns]
+        for zone, group in weather_frame.groupby("zone", sort=False)
+    }
+    empty_weather = weather_frame.loc[:, weather_columns].iloc[:0]
+    targets = meter_dim
+    target_readings = reading_frame
+    if target_meter_ids is not None:
+        targets = meter_dim.loc[meter_dim["meter_id"].isin(target_meter_ids)]
+        if targets.empty:
+            raise ValueError("target meters must include at least one known meter")
+        target_readings = reading_frame.loc[reading_frame["meter_id"].isin(target_meter_ids)]
+    grouped = {key: value for key, value in target_readings.groupby("meter_id", sort=False)}
     feature_rows: list[dict[str, object]] = []
-    for meter in meter_dim.itertuples(index=False):
+    for meter in targets.itertuples(index=False):
         meter_id = meter.meter_id
         group = grouped.get(meter_id)
         if group is None:
@@ -363,9 +383,7 @@ def build_features(
         }
 
         paired_load = group[["ts_start", "kwh"]].merge(
-            load_frame.loc[
-                load_frame["feeder_id"].eq(meter.feeder_id), ["ts_start", "load_kw"]
-            ],
+            load_by_feeder.get(meter.feeder_id, empty_load),
             on="ts_start",
             how="inner",
             validate="one_to_one",
@@ -376,7 +394,7 @@ def build_features(
         )
 
         paired_weather = group[["ts_start", "kwh", "zone"]].merge(
-            weather_lookup.loc[weather_lookup["zone"].eq(meter.zone)],
+            weather_by_zone.get(meter.zone, empty_weather),
             on=["zone", "ts_start"],
             how="inner",
             validate="one_to_one",
@@ -388,9 +406,15 @@ def build_features(
         feature_rows.append(mean_row)
 
     features = pd.DataFrame(feature_rows)
+    population = features
+    if target_meter_ids is not None:
+        means = reading_frame.groupby("meter_id")["kwh"].mean()
+        population = meter_dim[["category", "meter_id"]].assign(
+            mean_kwh=meter_dim["meter_id"].map(means)
+        )
     category_z = pd.Series(np.nan, index=features.index, dtype=float)
-    for _, indices in features.groupby("category", sort=False).groups.items():
-        peer_values = features.loc[indices, "mean_kwh"].dropna()
+    for category, indices in features.groupby("category", sort=False).groups.items():
+        peer_values = population.loc[population["category"].eq(category), "mean_kwh"].dropna()
         if peer_values.empty:
             continue
         median = float(peer_values.median())

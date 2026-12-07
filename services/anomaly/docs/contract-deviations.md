@@ -21,19 +21,23 @@ generated OpenAPI descriptions.
   `null` for a meter that stopped reporting in the stub.
 - `Feedback` adds `label_id`, `created`, and `used_for_training`; the existing
   `inspection_id` and `status` fields remain present.
-- `FeedbackIn` adds optional `inspected_on` to form the retry key. The OpenAPI
-  property remains optional to avoid making an existing contract field
-  required; the stub returns 422 unless `outcome`, `inspector`, and
-  `inspected_on` are all supplied.
+
+## Required feedback fields
+
+`FeedbackIn` requires `outcome`, `inspector`, and `inspected_on` in the API
+and OpenAPI schema. `inspected_on` is the calendar date in Asia/Kolkata.
+An omitted required field returns 422.
 
 ## Additional response statuses
 
 - `GET /api/v1/anomalies/{meter_id}` adds 404 for an unknown meter, using the
   shared error envelope.
-- `POST /api/v1/anomalies/{meter_id}/feedback` adds 200 for a retry with the
-  same `(meter_id, inspected_on, inspector, outcome)` and 409 when that key is
-  retried with a different outcome. The contract's original 201 first-write
-  response remains unchanged.
+- `POST /api/v1/anomalies/{meter_id}/feedback` returns 201 for the first write.
+  The key is `(meter_id, inspected_on, inspector)`. Retrying it with the same
+  outcome and notes returns 200 with the original ID and `created: false`.
+  Changing the outcome or notes for that key returns 409 with the shared error
+  envelope and code `feedback_conflict`. The shared OpenAPI documents both
+  responses.
 
 `access_denied` is already listed in the contract's allowed outcome enum. Its
 feedback response sets `used_for_training` to false.

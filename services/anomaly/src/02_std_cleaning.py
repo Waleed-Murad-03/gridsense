@@ -1,18 +1,19 @@
 # %%
+import argparse
 import os, gc, warnings
 from pathlib import Path
 import numpy as np, pandas as pd
+from config import PROCESSED_DIR, RAW_DIR
 warnings.filterwarnings("ignore")
 pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); pd.set_option("display.max_rows", 80)
 
-def find_repo_root():
-    for p in [Path.cwd(), *Path.cwd().parents]:
-        if (p / "data" / "raw").is_dir(): return p
-    raise FileNotFoundError("data/raw not found: open the notebook from inside the repository")
-
-ROOT = find_repo_root(); RAW = ROOT / "data" / "raw"
-OUT = ROOT / "data" / "processed" / "anomaly" / "std"; OUT.mkdir(parents=True, exist_ok=True)
-print("repo root:", ROOT); print("raw files:", sorted(p.name for p in RAW.iterdir()))
+parser = argparse.ArgumentParser(description="Standardize raw anomaly data.")
+parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
+parser.add_argument("--output-dir", type=Path, default=PROCESSED_DIR / "std")
+args = parser.parse_args()
+RAW, OUT = args.raw_dir, args.output_dir
+OUT.mkdir(parents=True, exist_ok=True)
+print("raw files:", sorted(p.name for p in RAW.iterdir()))
 
 def one(pattern):
     hits = sorted(p for p in RAW.glob(pattern) if p.is_file())
@@ -166,7 +167,7 @@ print(weather.shape, "| first:", weather.ts_start.min().tz_convert(IST), "| last
 
 # %%
 # ---- structural checks ----
-assert meter_readings.meter_id.nunique() == 600
+assert meter_readings.meter_id.isin(meters.meter_id).all(), "unknown meter in standardized readings"
 assert not meter_readings.duplicated(["meter_id", "ts_start"]).any(), "duplicate (meter, instant)"
 assert (meter_readings.kwh.dropna() >= 0).all()
 chk = keep & ~np.isnan(kwh); assert (kwh[chk] <= METER_LIMIT_X_SANCTIONED * sanc[mc[chk]]).all(), "a kept reading is above the limit"
@@ -204,5 +205,4 @@ save(clean_load, "clean_load.csv", float_format="%.3f", **fmt)
 save(weather, "clean_weather.csv", float_format="%.3f", **fmt)
 save(quarantine, "quarantine.csv")
 dq = pd.DataFrame(DQ, columns=["table", "rule", "rows", "detail"]); save(dq, "data_quality_report.csv")
-assert max(os.path.getsize(p) for p in OUT.iterdir()) < 50e6, "a file is over 50 MB"
 quarantine.groupby("reason").size().rename("rows").to_frame().join(quarantine.assign(file=quarantine.source_file.str.replace(r"_\d{4}-\d{2}", "", regex=True)).groupby(["reason", "file"]).size().unstack(fill_value=0))

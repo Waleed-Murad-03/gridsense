@@ -107,6 +107,43 @@ class BuildFeaturesTests(unittest.TestCase):
         result = self.build(readings, "2024-01-01")
         self.assertEqual(result.loc[0, "valid_hours"], 22)
 
+    def test_targeted_snapshot_retains_full_peer_and_feeder_statistics(self) -> None:
+        meters = ("M1", "M2", "M3")
+        readings = pd.concat([
+            hourly_readings("2024-10-01", 24, level, meter_id=meter)
+            for meter, level in zip(meters, [1.0, 2.0, 4.0], strict=True)
+        ], ignore_index=True)
+        inputs = make_inputs(readings, meter_ids=meters)
+        full = build_features(*inputs[:4], "2024-10-01", feeders=inputs[4])
+        subset = build_features(
+            *inputs[:4], "2024-10-01", feeders=inputs[4], target_meter_ids={"M3"}
+        )
+        pd.testing.assert_frame_equal(subset, full.loc[full["meter_id"].eq("M3")].reset_index(drop=True))
+
+    def test_new_meter_has_no_observed_consumption_or_peer_deviation(self) -> None:
+        inputs = make_inputs(hourly_readings("2024-01-01", 24, 1.0), meter_ids=("M1", "M2"))
+        features = build_features(*inputs[:4], "2024-01-01", feeders=inputs[4]).set_index("meter_id")
+        new = features.loc["M2"]
+        self.assertEqual(new["valid_hours"], 0)
+        self.assertTrue(new[["mean_kwh", "load_factor", "zero_share", "silent_days", "peer_z"]].isna().all())
+
+    def test_long_gap_leaves_recent_window_features_unavailable(self) -> None:
+        readings = hourly_readings("2024-01-01", 28 * 24, 1.0)
+        features = self.build(readings, "2024-04-15").iloc[0]
+        self.assertEqual(features["mean_kwh"], 1.0)
+        self.assertTrue(np.isnan(features["week_change"]))
+        self.assertTrue(np.isnan(features["step_stat"]))
+
+    def test_feeder_energy_balance_excludes_incomplete_hours(self) -> None:
+        readings = pd.concat([
+            hourly_readings("2024-01-01", 3, 2.0, "M1"),
+            hourly_readings("2024-01-01", 1, 3.0, "M2"),
+        ], ignore_index=True)
+        inputs = make_inputs(readings, meter_ids=("M1", "M2"))
+        inputs[2]["load_kw"] = 10.0
+        features = build_features(*inputs[:4], "2024-01-01", feeders=inputs[4])
+        self.assertTrue(features["energy_balance_gap"].eq(0.5).all())
+
 
 if __name__ == "__main__":
     unittest.main()

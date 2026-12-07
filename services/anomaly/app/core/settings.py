@@ -64,7 +64,7 @@ class Settings:
             or DEFAULT_LEGACY_INSPECTIONS_CSV
         )
         settings = cls(
-            jwt_secret=env.get("ANOMALY_JWT_SECRET") or DEV_JWT_SECRET,
+            jwt_secret=env.get("ANOMALY_JWT_SECRET") or env.get("JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("ANOMALY_ENV") or "local",
             score_csv_path=score_csv_path,
             meter_csv_path=meter_csv_path,
@@ -76,7 +76,7 @@ class Settings:
             ),
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
-            raise ValueError("ANOMALY_JWT_SECRET must be set outside local development")
+            raise ValueError("JWT_SECRET or ANOMALY_JWT_SECRET must be set outside local development")
         if len(settings.jwt_secret) < 16:
             raise ValueError("ANOMALY_JWT_SECRET must be at least 16 characters")
         return settings

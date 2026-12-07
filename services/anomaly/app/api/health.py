@@ -1,4 +1,7 @@
+import json
+
 from fastapi import APIRouter, Request
+from fastapi.responses import PlainTextResponse
 
 from app.core.config import SERVICE_NAME, SERVICE_VERSION
 from app.core.errors import APIError
@@ -57,3 +60,27 @@ def model_info(request: Request) -> ModelInfoOut:
         model_version=repository.model_version,
         stub=repository.is_stub,
     )
+
+
+@router.get("/metrics", response_class=PlainTextResponse, summary="Prometheus metrics")
+async def metrics(request: Request) -> PlainTextResponse:
+    counts = request.app.state.request_counts.copy()
+    times = request.app.state.request_seconds.copy()
+    lines = ["# TYPE anomaly_http_requests_total counter"]
+    samples = []
+    for (method, path, status), count in sorted(counts.items()):
+        labels = 'method="%s",route=%s,status="%s"' % (method, json.dumps(path), status)
+        lines.append(f"anomaly_http_requests_total{{{labels}}} {count}")
+        samples.append((labels, count, times[method, path, status]))
+    lines.append("# TYPE anomaly_http_request_duration_seconds summary")
+    for labels, count, elapsed in samples:
+        lines.append(f"anomaly_http_request_duration_seconds_count{{{labels}}} {count}")
+        lines.append(f"anomaly_http_request_duration_seconds_sum{{{labels}}} {elapsed}")
+    repository = request.app.state.score_repository
+    if repository is not None:
+        version = json.dumps(repository.model_version, ensure_ascii=False)
+        lines.extend([
+            "# TYPE anomaly_model_info gauge",
+            f"anomaly_model_info{{version={version}}} 1",
+        ])
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")

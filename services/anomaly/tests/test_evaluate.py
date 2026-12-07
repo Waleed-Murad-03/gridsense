@@ -7,6 +7,7 @@ import pandas as pd
 from evaluate import (
     evaluate_models,
     forward_check,
+    ranked_inspection_review,
     select_inspection_candidates,
     temporal_holdout_evaluation,
     top_false_positives,
@@ -94,7 +95,12 @@ class EvaluationTests(unittest.TestCase):
         false_positives = top_false_positives(
             ranked, self.features, self.labels, limit=3
         )
-        self.assertEqual(len(false_positives), 3)
+        self.assertEqual(false_positives.meter_id.tolist(), ["M2", "M3"])
+        review = ranked_inspection_review(ranked, self.features, self.labels)
+        self.assertEqual(
+            review.loc[review.review_status.eq("unverified_alert"), "meter_id"].tolist(),
+            ["M4", "M5"],
+        )
         self.assertIn("no_consumption", false_positives)
         self.assertIn("baseline_reasons", false_positives)
 
