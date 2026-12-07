@@ -1,4 +1,5 @@
 import ForecastPage from "./features/forecast/ForecastPage";
+import AnomalyPage from "./features/anomaly/AnomalyPage";
 
 const modules = [
   { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
@@ -10,6 +11,7 @@ const modules = [
 
 function App() {
   // No router yet: the forecast screen lives at /forecast.
+  if (window.location.pathname.startsWith("/anomalies")) return <AnomalyPage />;
   if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
 
   return (
@@ -32,6 +34,7 @@ function App() {
               <span className="chip">{m.folder}/</span>
               <h3 className="mt-3 text-lg font-semibold">{m.name}</h3>
               <p className="mt-1 text-sm text-esy-muted">Owner: {m.owner}</p>
+              {m.folder === "services/anomaly" && <a href="/anomalies" className="btn-primary mt-4">Open Anomaly Inbox</a>}
               {m.link && <a href={m.link} className="btn-primary mt-4">Open Forecast Explorer</a>}
             </div>
           ))}

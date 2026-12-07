@@ -69,6 +69,19 @@ class DailyHistoryPoint(BaseModel):
     peer_p90: float = Field(default=None)
 
 
+class MeterHistoryDay(BaseModel):
+    day: date = Field(description="Calendar date in Asia/Kolkata.")
+    consumption_kwh: float | None = Field(ge=0, allow_inf_nan=False)
+    peer_lower_kwh: float | None = Field(ge=0, allow_inf_nan=False)
+    peer_upper_kwh: float | None = Field(ge=0, allow_inf_nan=False)
+    peer_count: int = Field(ge=0)
+
+
+class MeterHistoryOut(BaseModel):
+    meter_id: str
+    days: list[MeterHistoryDay]
+
+
 class AnomalyDetailOut(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={

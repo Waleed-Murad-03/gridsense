@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 // Dev only: forward API calls to the forecast service (no CORS needed).
 // Override with FORECAST_API_URL=http://host:port when it runs elsewhere.
 const forecastApi = process.env.FORECAST_API_URL ?? "http://127.0.0.1:8001";
+const anomalyApi = process.env.ANOMALY_API_URL ?? "http://127.0.0.1:8002";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -16,6 +17,11 @@ export default defineConfig({
       "/api/v1/forecast": forecastApi,
       "/ready": forecastApi,
       "/model-info": forecastApi,
+      "/anomaly-api": {
+        target: anomalyApi,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/anomaly-api/, ""),
+      },
     },
   },
   test: {
