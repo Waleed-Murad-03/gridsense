@@ -46,6 +46,7 @@ def test_list_is_ranked_and_obeys_top_k_and_feeder_filter(operator_client):
     assert [item["rank"] for item in items] == sorted(
         item["rank"] for item in items
     )
+    assert all("selection_method" not in item for item in items)
 
     feeder = operator_client.get(BASE, params={"feeder_id": "F07", "top_k": 20})
     assert feeder.status_code == 200
@@ -57,6 +58,48 @@ def test_list_is_ranked_and_obeys_top_k_and_feeder_filter(operator_client):
     assert empty.json()["items"] == []
 
 
+def test_inspection_display_reserves_five_places_from_the_remaining_pool(operator_client):
+    ranked = operator_client.get(BASE, params={"top_k": 200}).json()["items"]
+    params = {"top_k": 20, "selection": "inspection_queue"}
+    response = operator_client.get(BASE, params=params)
+    assert response.status_code == 200
+    queue = response.json()["items"]
+    assert len(queue) == len({item["meter_id"] for item in queue}) == 20
+    assert [item["meter_id"] for item in queue[:15]] == [
+        item["meter_id"] for item in ranked[:15]
+    ]
+    assert [item["selection_method"] for item in queue] == (
+        ["top_ranked"] * 15 + ["random_exploration"] * 5
+    )
+    assert any(item["rank"] > 20 for item in queue[15:])
+    assert operator_client.get(BASE, params=params).json()["items"] == queue
+    assert operator_client.get(BASE, params={"top_k": 20}).json()["items"] == ranked[:20]
+
+
+def test_inspection_display_handles_small_and_empty_pools(operator_client):
+    params = {"top_k": 20, "selection": "inspection_queue", "feeder_id": "F07"}
+    queue = operator_client.get(BASE, params=params).json()["items"]
+    assert len(queue) == 3
+    assert all(
+        item["selection_method"] == "random_exploration" and item["feeder_id"] == "F07"
+        for item in queue
+    )
+    small = operator_client.get(BASE, params={**params, "top_k": 2}).json()["items"]
+    assert len(small) == 2
+    assert all(item["selection_method"] == "top_ranked" for item in small)
+    empty = operator_client.get(BASE, params={**params, "since": "2024-10-01T00:00:00Z"})
+    assert empty.status_code == 200
+    assert empty.json()["items"] == []
+
+
+def test_inspection_display_below_twenty_keeps_every_pick_ranked(operator_client):
+    params = {"top_k": 19}
+    ranked = operator_client.get(BASE, params=params).json()["items"]
+    displayed = operator_client.get(BASE, params={**params, "selection": "inspection_queue"}).json()["items"]
+    assert len(displayed) == 19
+    assert displayed == [{**item, "selection_method": "top_ranked"} for item in ranked]
+
+
 @pytest.mark.parametrize(
     "params",
     [
@@ -65,6 +108,7 @@ def test_list_is_ranked_and_obeys_top_k_and_feeder_filter(operator_client):
         {"top_k": 0},
         {"top_k": 201},
         {"since": "not-a-date"},
+        {"selection": "unknown"},
     ],
 )
 def test_list_validation_returns_shared_error(params, operator_client):

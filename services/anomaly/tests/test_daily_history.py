@@ -146,6 +146,8 @@ def test_history_keeps_blank_ist_calendar_dates():
     readings, meters, outages = make_inputs()
     later = readings.assign(ts_start=readings["ts_start"] + pd.Timedelta(days=2))
     readings = pd.concat([readings, later], ignore_index=True)
+    readings.index += 1000
+    readings = readings.sample(frac=1, random_state=42)
     history = build_daily_history(readings, meters, outages, min_peer_meters=3)
     selected = history[history["meter_id"].eq("M000001")]
     assert selected["day"].tolist() == ["2024-01-01", "2024-01-02", "2024-01-03"]

@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { todayInKolkata } from "./components/inspectionDate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AnomalyInbox } from "./AnomalyInbox";
-import type { InspectionOutcome, MeterHistoryDay } from "./types";
+import type { AnomalyItem, InspectionOutcome, MeterHistoryDay } from "./types";
 
 const ITEMS = [
   {
@@ -64,7 +65,7 @@ function renderInbox() {
 }
 
 function mockApi(options: {
-  items?: typeof ITEMS;
+  items?: (typeof ITEMS[number] & Pick<AnomalyItem, "selection_method">)[];
   listError?: boolean;
   postCreated?: boolean;
   postResponse?: () => Promise<Response>;
@@ -181,7 +182,7 @@ describe("AnomalyInbox", () => {
     );
     expect(screen.getAllByText("0.94").length).toBeGreaterThan(0);
     const firstRow = screen.getByRole("row", { name: /M000001/ });
-    expect(within(firstRow).getByText("zero streak max")).toBeInTheDocument();
+    expect(within(firstRow).getByText("Longest near-zero streak")).toBeInTheDocument();
     expect(screen.getByText("peer z", { selector: "dt" })).toBeInTheDocument();
     expect(await screen.findByText("No historical readings are available for this meter.")).toBeInTheDocument();
     expect(screen.getByLabelText("Scored since (IST)")).toBeEnabled();
@@ -205,7 +206,7 @@ describe("AnomalyInbox", () => {
     await screen.findByRole("heading", { name: "M000001 · household · F01" });
 
     await userEvent.selectOptions(screen.getByLabelText("Feeder"), "F07");
-    expect(calls.lists).toEqual(["/anomaly-api/api/v1/anomalies?top_k=40"]);
+    expect(calls.lists).toEqual(["/anomaly-api/api/v1/anomalies?top_k=40&selection=inspection_queue"]);
     expect(await screen.findByRole("heading", {
       name: "M000007 · commercial · F07",
     })).toBeInTheDocument();
@@ -215,18 +216,19 @@ describe("AnomalyInbox", () => {
     await userEvent.clear(topK);
     await userEvent.type(topK, "1");
     await waitFor(() =>
-      expect(calls.lists).toContain("/anomaly-api/api/v1/anomalies?top_k=1"),
+      expect(calls.lists).toContain("/anomaly-api/api/v1/anomalies?top_k=1&selection=inspection_queue"),
     );
+    expect(screen.getByText(/With Top K below 20/)).toBeInTheDocument();
     const sinceDate = screen.getByLabelText("Scored since (IST)");
     await userEvent.type(sinceDate, "2024-09-01");
     await waitFor(() =>
       expect(calls.lists).toContain(
-        "/anomaly-api/api/v1/anomalies?top_k=1&since=2024-09-01T00%3A00%3A00%2B05%3A30",
+        "/anomaly-api/api/v1/anomalies?top_k=1&selection=inspection_queue&since=2024-09-01T00%3A00%3A00%2B05%3A30",
       ),
     );
   });
 
-  it("filters within the global top-K and preserves ranks without filling from lower ranks", async () => {
+  it("filters within the returned inspection queue without drawing another sample", async () => {
     const rankedItems = [
       { ...ITEMS[0], rank: 1 },
       { ...ITEMS[1], meter_id: "M000002", feeder_id: "F02", rank: 2 },
@@ -240,7 +242,7 @@ describe("AnomalyInbox", () => {
     await userEvent.clear(screen.getByLabelText("Top K (inspection capacity)"));
     await userEvent.type(screen.getByLabelText("Top K (inspection capacity)"), "3");
     await waitFor(() =>
-      expect(calls.lists).toContain("/anomaly-api/api/v1/anomalies?top_k=3"),
+      expect(calls.lists).toContain("/anomaly-api/api/v1/anomalies?top_k=3&selection=inspection_queue"),
     );
     await userEvent.selectOptions(screen.getByLabelText("Feeder"), "F07");
 
@@ -248,9 +250,24 @@ describe("AnomalyInbox", () => {
     expect(within(selectedMeterRow).getByText("3")).toBeInTheDocument();
     expect(screen.queryByRole("row", { name: /M000004/ })).not.toBeInTheDocument();
     expect(calls.lists).toEqual([
-      "/anomaly-api/api/v1/anomalies?top_k=40",
-      "/anomaly-api/api/v1/anomalies?top_k=3",
+      "/anomaly-api/api/v1/anomalies?top_k=40&selection=inspection_queue",
+      "/anomaly-api/api/v1/anomalies?top_k=3&selection=inspection_queue",
     ]);
+  });
+
+  it("shows ranked picks and marks the five random audit rows without changing their ranks", async () => {
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      ...ITEMS[0],
+      meter_id: `M${String(index + 1).padStart(6, "0")}`,
+      rank: index < 35 ? index + 1 : index + 10,
+      selection_method: index < 35 ? "top_ranked" as const : "random_exploration" as const,
+    }));
+    mockApi({ items });
+    renderInbox();
+
+    expect(await screen.findAllByText("Random audit")).toHaveLength(5);
+    expect(screen.getAllByText("Ranked pick")).toHaveLength(35);
+    expect(within(screen.getByRole("row", { name: /M000036/ })).getByText("45")).toBeInTheDocument();
   });
 
   it("loads the selected meter's own detail when a row is chosen", async () => {
@@ -298,6 +315,15 @@ describe("AnomalyInbox", () => {
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
+  it("shows a retry action when the anomaly service cannot be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    renderInbox();
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent("The service could not be reached.");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
   it.each(outcomes)(
     "confirms and submits $outcome feedback, then updates the current session status",
     async ({ outcome, button, tableStatus }) => {
@@ -328,6 +354,31 @@ describe("AnomalyInbox", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     },
   );
+
+  it("defaults inspection dates at Kolkata midnight", () => {
+    expect(todayInKolkata(new Date("2024-09-30T18:29:59Z"))).toBe("2024-09-30");
+    expect(todayInKolkata(new Date("2024-09-30T18:30:00Z"))).toBe("2024-10-01");
+  });
+
+  it("opens, navigates and closes the feedback confirmation with the keyboard", async () => {
+    const calls = mockApi();
+    const keyboard = userEvent.setup();
+    renderInbox();
+    const trigger = await screen.findByRole("button", { name: "Confirm anomaly" });
+    trigger.focus();
+    await keyboard.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog");
+    const inspector = within(dialog).getByLabelText("Inspector");
+    expect(inspector).toHaveFocus();
+    await keyboard.tab({ shift: true });
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await keyboard.tab();
+    expect(inspector).toHaveFocus();
+    await keyboard.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(calls.posts).toHaveLength(0);
+  });
 
   it("prevents a second click while feedback is being submitted", async () => {
     let finishRequest: ((response: Response) => void) | undefined;

@@ -100,7 +100,7 @@ export function AnomalyInbox() {
               <p className="anomaly-eyebrow">Anomaly intelligence</p>
               <h1>Anomaly Inbox</h1>
               <p className="anomaly-subtitle">
-                Review ranked meter alerts and record field inspection outcomes.
+                Review ranked picks and random audits, then record inspection outcomes.
               </p>
             </div>
             <div className="anomaly-model-meta" aria-label="Model information">
@@ -140,7 +140,10 @@ export function AnomalyInbox() {
               <span className="anomaly-field-error">Top K must be an integer from 1 to 200.</span>
             )}
             <p className="anomaly-filter-info">
-              Top K is applied to global ranks first; the feeder filter only narrows those results.
+              {topK >= 20
+                ? "The global queue reserves up to five places for random audits and fills the rest by rank."
+                : "With Top K below 20, the global queue fills every place by rank."}
+              The feeder filter narrows the displayed queue.
             </p>
           </div>
 
@@ -152,13 +155,13 @@ export function AnomalyInbox() {
 
           <section className="anomaly-ranking-panel" aria-labelledby="ranking-title">
             <div className="anomaly-section-title">
-              <h2 id="ranking-title">Ranked meters</h2>
+              <h2 id="ranking-title">Inspection queue</h2>
               <span>
                 {items.length
                   ? feederId
-                    ? `${items.length} of first ${topK} global ranks · ${feederId}`
-                    : `${items.length} shown · global rank order`
-                  : "Inspection queue"}
+                    ? `${items.length} of ${globalItems.length} picks · ${feederId}`
+                    : `${items.length} picks`
+                  : null}
               </span>
             </div>
             {rankingsQuery.isPending && (
@@ -174,7 +177,7 @@ export function AnomalyInbox() {
             {rankingsQuery.isSuccess && items.length === 0 && (
               <EmptyState>
                 {feederId
-                  ? `No ${feederId} meters are in the first ${topK} global ranks.`
+                  ? `No ${feederId} meters are in the current inspection queue.`
                   : "No anomaly records were returned for any feeder."}
               </EmptyState>
             )}
@@ -187,8 +190,7 @@ export function AnomalyInbox() {
                   feedbackByMeter={feedbackByMeter}
                 />
                 <p className="anomaly-status-note">
-                  Status is shown only for feedback submitted in this session. The API does not expose
-                  prior inspection status or random-audit assignments.
+                  Feedback status reflects submissions in this browser session.
                 </p>
               </>
             )}

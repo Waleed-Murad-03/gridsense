@@ -30,14 +30,15 @@ export function AnomalyRankingTable({
   return (
     <div className="anomaly-table-wrap">
       <table className="anomaly-table">
-        <caption className="anomaly-visually-hidden">Ranked anomaly inspection candidates</caption>
+        <caption className="anomaly-visually-hidden">Inspection queue</caption>
         <thead>
           <tr>
             <th scope="col">Rank</th>
             <th scope="col">Meter</th>
+            <th scope="col">Selection</th>
             <th scope="col">Category</th>
             <th scope="col">Score</th>
-            <th scope="col">Reasons</th>
+            <th scope="col">Peer signals</th>
             <th scope="col">Status</th>
           </tr>
         </thead>
@@ -60,6 +61,10 @@ export function AnomalyRankingTable({
                   >
                     {item.meter_id}
                   </button>
+                </td>
+                <td>
+                  {item.selection_method === "random_exploration" ? "Random audit"
+                    : item.selection_method === "top_ranked" ? "Ranked pick" : "—"}
                 </td>
                 <td>{item.category ?? <span className="anomaly-muted">—</span>}</td>
                 <td><AnomalyScoreBar score={item.score} /></td>

@@ -42,6 +42,12 @@ and signing-secret setup, follow the Anomaly API instructions in
 `services/anomaly/README.md`. The older `VITE_FORECAST_DEV_TOKEN` remains
 supported for the Forecast Explorer.
 
+The Inbox shows the global inspection queue. For capacity below 20, it fills
+every place by rank. At capacity 20 or above, it reserves up to five random
+audit picks and fills the remaining places by rank.
+Audit picks retain their original ranks and remain stable for the score run
+and capacity. The feeder filter narrows the displayed queue.
+
 The “Scored since” filter sends midnight on the selected IST date and requires
 `scored_at` in the score output. The Selected Meter chart fetches
 `/api/v1/anomalies/{meter_id}/history` through the Vite proxy. It shows complete

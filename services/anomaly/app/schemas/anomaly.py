@@ -13,7 +13,7 @@ class ErrorOut(BaseModel):
 
 
 class AnomalyItem(BaseModel):
-    meter_id: str = Field(default=None, examples=["M000346"])
+    meter_id: str = Field(examples=["M000346"])
     score: float = Field(default=None, ge=0, le=1, examples=[0.93])
     rank: int = Field(default=None, ge=1, examples=[7])
     reasons: list[str] = Field(default=None, examples=[["zero_streak_max"]])
@@ -31,6 +31,10 @@ class AnomalyItem(BaseModel):
         default=None,
         description="Extension: meter peer category.",
         examples=["household"],
+    )
+    selection_method: Literal["top_ranked", "random_exploration"] = Field(
+        default=None,
+        description="Extension: selection reason for inspection queue rows only.",
     )
 
 
@@ -57,7 +61,7 @@ class AnomalyListOut(BaseModel):
             ]
         }
     )
-    items: list[AnomalyItem] = Field(default=None, examples=[[]])
+    items: list[AnomalyItem] = Field(examples=[[]])
     model_version: str = Field(default=None, examples=["stub-0.1.0"])
 
 
@@ -110,7 +114,7 @@ class AnomalyDetailOut(BaseModel):
             ]
         }
     )
-    meter_id: str = Field(default=None, examples=["M000346"])
+    meter_id: str = Field(examples=["M000346"])
     feeder_id: str = Field(default=None, examples=["F07"])
     category: str = Field(default=None, examples=["household"])
     history_kwh: list[float] = Field(
@@ -165,16 +169,13 @@ class FeedbackIn(BaseModel):
         }
     )
     outcome: Outcome = Field(
-        default=None,
         examples=["confirmed"],
     )
-    inspector: str = Field(default=None, examples=["inspector-17"])
+    inspector: str = Field(examples=["inspector-17"])
     notes: str = Field(default=None, examples=["Seal was damaged."])
     inspected_on: date = Field(
-        default=None,
         description=(
-            "Extension: inspection date; required by the stub for its "
-            "idempotency key."
+            "Required inspection date in Asia/Kolkata. Part of the retry key."
         ),
         examples=["2024-09-28"],
     )
@@ -194,8 +195,8 @@ class FeedbackOut(BaseModel):
             ]
         }
     )
-    inspection_id: str = Field(default=None, examples=["label-0001"])
-    status: str = Field(default=None, examples=["recorded"])
+    inspection_id: str = Field(examples=["label-0001"])
+    status: str = Field(examples=["recorded"])
     label_id: str = Field(
         default=None,
         description="Extension: stable identifier for this inspection label.",

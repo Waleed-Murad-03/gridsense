@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from random import Random
 from typing import Any
 
 from app.repositories.score_repository import ScoreRepository
@@ -18,8 +19,26 @@ class AnomalyService:
         feeder_id: str | None,
         top_k: int,
         since: datetime | None,
+        *,
+        inspection_queue: bool = False,
     ) -> dict[str, Any]:
-        items = self._repository.list_scores(feeder_id, top_k, since)
+        items = self._repository.list_scores(
+            feeder_id, None if inspection_queue else top_k, since
+        )
+        if inspection_queue and items:
+            capacity = min(top_k, len(items))
+            audit_count = min(5, capacity) if top_k >= 20 else 0
+            ranked_count = capacity - audit_count
+            ranked = items[:ranked_count]
+            remaining = items[ranked_count:]
+            seed = f"{items[0]['run_id']}:{top_k}"
+            audit = Random(seed).sample(remaining, k=audit_count)
+            items = [
+                {**item, "selection_method": "top_ranked"} for item in ranked
+            ] + [
+                {**item, "selection_method": "random_exploration"}
+                for item in sorted(audit, key=lambda item: item["rank"])
+            ]
         return {"items": items, "model_version": self._repository.model_version}
 
     def get_anomaly(self, meter_id: str) -> dict[str, Any]:

@@ -4,7 +4,11 @@ This module builds meter-level features, fits unsupervised and supervised
 rankers, evaluates them with repeated out-of-fold predictions, logs runs to a
 local MLflow store, and writes inspection-priority scores.
 
-## Run
+## Reproduce the original experiment
+
+Use the [feedback challenger](#feedback-challenger) for a new manual or
+scheduled retrain. The commands below reproduce the legacy evaluation and
+write its scores to the default repository score directory.
 
 From `services/anomaly`:
 
@@ -97,6 +101,16 @@ recorded UTC output-write time, corroborated by the associated MLflow run. The
 inbox's “Scored since” date is interpreted from midnight IST. The Selected Meter chart uses the
 separate historical readings endpoint described below.
 
+`GET /api/v1/anomalies` defaults to the ranked list. The Inbox requests
+`selection=inspection_queue`. Below K=20, the queue uses ranked picks only.
+At K=20 or above, it fills K−5 places by rank and samples five distinct
+meters from the remainder when at least K meters are eligible. With fewer
+eligible meters, the queue uses the available count and reserves up to
+five audit places. Audit picks are stable for a score run, capacity, and
+eligible pool.
+`selection_method` identifies each pick while its original rank is preserved.
+Training and evaluation continue to use ranked top K.
+
 Feedback is persisted locally in SQLite at
 `services/anomaly/.local/inspection_feedback.sqlite3` by default (override with
 `ANOMALY_FEEDBACK_DB`). The retry key is `(meter_id, inspected_on, inspector)`;
@@ -180,12 +194,83 @@ Exact duplicate inspection records are collapsed; conflicting duplicate keys
 are excluded and counted in the report. Legacy data is read without modifying
 it, and its unavailable creation/update timestamps remain empty.
 
-The feature-alignment helper accepts explicit historical feature snapshots and
-selects the latest snapshot strictly before each inspection date. It rejects
-duplicate meter/day snapshots and excludes labels without an eligible
-pre-inspection snapshot; it must not be given today's features as a substitute.
-The current pipeline does not persist historical feature snapshots, so this
-step cannot yet produce model-ready feature/label rows from the current score
-CSV alone. Also, the existing supervised trainer expects one label per meter;
-repeated inspections require an explicit temporal aggregation and evaluation
-policy before those aligned rows can be passed to that trainer.
+## Feedback challenger
+
+Run this command from `services/anomaly`. Use the same absolute
+`ANOMALY_FEEDBACK_DB` path as the API if you set a custom feedback database.
+
+```powershell
+py src/candidate.py --as-of 2024-09-30 --cutoff 2024-08-10 --output-dir .local/challengers --build-history
+```
+
+The command reads persisted feedback and legacy inspections, computes
+pre-inspection features, and writes a separate candidate under a new MLflow
+run ID. It leaves the API's serving scores in place. For a later period,
+supply the scoring date, a fixed earlier cutoff, and matching input paths
+with `--standard-readings`, `--prep-dir`, `--metadata-dir`, and
+`--legacy-labels`. The scoring date and cutoff must be covered by readings.
+Set `MLFLOW_TRACKING_URI` to use a shared tracking server. The report
+records each tested supervised weight, the nested decisions, and any
+confirmed hits at K=12, 20 and 25. The supervised blend falls back to zero
+unless paired rolling-window evidence shows higher average precision
+without losing confirmed hits at the configured inspection capacity.
+
+`--inspection-capacity` sets the capacity for both the blend decision and
+the review report. The report also includes the standard K=12, 20 and 25
+comparisons. The default of
+20 is a provisional review setting. Use the capacity agreed with the
+trainers for final evaluation. The report and MLflow record the source
+versions and report metrics. For `--build-history`, the chart uses
+`clean_meter_readings.csv.gz` from the prepared directory. The model
+features continue to use cutoff-truncated standardized readings.
+
+### Score a supplied review period
+
+From `services/anomaly`, point cleaning, preparation, and scoring at the supplied
+raw files and separate working directories. The example dates show how to run
+an October review. Use the dates and cutoff agreed for the supplied review data.
+
+```powershell
+py src/02_std_cleaning.py --raw-dir .local/review/raw --output-dir .local/review/std
+py src/03_anomaly_prep.py --raw-dir .local/review/raw --std-dir .local/review/std --output-dir .local/review/prep --holiday-calendar .local/review/approved-holidays.csv
+py src/candidate.py --as-of 2024-10-31 --cutoff 2024-10-20 --standard-readings .local/review/std/clean_meter_readings.csv.gz --prep-dir .local/review/prep --metadata-dir .local/review/raw --legacy-labels .local/review/prep/inspection_labels.csv --output-dir .local/review/candidates --build-history
+```
+
+Supply an approved holiday CSV for the review dates with `date` (`YYYY-MM-DD`)
+and `name` columns and an optional `source`. The default holiday list covers
+January through September 2024. Include earlier readings when needed to
+construct feature snapshots for earlier inspections. Start a separate API
+instance with `ANOMALY_SCORE_CSV` and `ANOMALY_HISTORY_CSV` pointing to
+`candidate_scores.csv` and `daily_meter_history.csv.gz` from the same bundle.
+Set `ANOMALY_METER_METADATA_CSV` to the matching meter roster. See the
+[runbook](docs/runbook.md#local-inspection-smoke-test) for local verification.
+
+### Monthly retraining check
+
+Have the data loader call the command after the month closes and the new
+inputs are available. Pass the loader's actual month-end date.
+
+```powershell
+py src/candidate.py --scheduled --as-of 2024-09-30 --cutoff 2024-08-10 --output-dir .local/challengers --build-history
+```
+
+The default trigger uses **20 new eligible inspections, including five
+confirmed**, since the last successful run. For the first check, the legacy
+inspection file is the starting corpus. Use `--previous-report` to seed the
+label checkpoint from a prior candidate. A retrain uses the eligible old and
+new inspection results. Same-day duplicates and conflicting outcomes are
+excluded where appropriate, and observations without pre-inspection feature
+snapshots do not count. Override the thresholds with `--min-new-labels` and
+`--min-new-confirmed`.
+
+The job checks each load month once, serializes concurrent calls and allows
+retries after failures. It enforces a four-week gap between successful
+scheduled retrains. Keep `--schedule-state` on durable storage alongside
+the candidate output. Its default is `monthly-checks.sqlite3` in the output
+directory. The [runbook](docs/runbook.md) shows how to supply reviewed drift,
+performance and process-change evidence and summarizes the Platform gate.
+The repository provides the check command. Platform wires it into the
+monthly loader and retains ownership of promotion.
+
+See the [model card](MODEL_CARD.md), [evaluation report](docs/evaluation.md),
+[design decisions](docs/design.md), and [runbook](docs/runbook.md).

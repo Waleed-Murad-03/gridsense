@@ -1,3 +1,5 @@
+from datetime import date, datetime
+import gzip
 from pathlib import Path
 
 import yaml
@@ -5,7 +7,9 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.repositories.feedback_repository import SQLiteFeedbackRepository
+from app.repositories.history_repository import MeterHistoryRepository
 from app.repositories.score_repository import StubScoreRepository
+from generate_contract_types import OUTPUT, render_types
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CONTRACT_PATH = REPO_ROOT / "contracts" / "api" / "anomaly.yaml"
@@ -38,6 +42,8 @@ def _assert_schema_matches(contract_schema, app_schema, contract, openapi):
         assert app_schema.get("format") == contract_schema["format"]
     if "enum" in contract_schema:
         assert set(contract_schema["enum"]) <= set(app_schema["enum"])
+    if contract_schema.get("nullable"):
+        assert "null" in _schema_types(app_schema)
 
     contract_required = set(contract_schema.get("required", []))
     app_required = set(app_schema.get("required", []))
@@ -137,7 +143,7 @@ def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields(
             assert name not in required
             assert "Extension:" in properties[name].get("description", "")
 
-    assert_optional_extensions("AnomalyItem", {"feeder_id", "category"})
+    assert_optional_extensions("AnomalyItem", {"feeder_id", "category", "selection_method"})
     assert_optional_extensions(
         "AnomalyDetailOut",
         {"sanctioned_kw", "history_daily", "score", "rank", "reasons"},
@@ -145,7 +151,6 @@ def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields(
     assert_optional_extensions(
         "FeedbackOut", {"label_id", "created", "used_for_training"}
     )
-    assert_optional_extensions("FeedbackIn", {"inspected_on"})
 
     daily_schema = _resolve(
         openapi["components"]["schemas"]["AnomalyDetailOut"]["properties"][
@@ -161,3 +166,85 @@ def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields(
         "peer_p90",
     }
     assert not daily_schema.get("required")
+
+
+def test_inbox_types_are_current():
+    assert OUTPUT.read_text(encoding="utf-8") == render_types()
+
+
+def _check_json(value, schema, components):
+    """Validate the OpenAPI shapes used by the Anomaly endpoints."""
+    schema = _resolve(schema, components)
+    if value is None and schema.get("nullable"):
+        return
+    if "anyOf" in schema:
+        for alternative in schema["anyOf"]:
+            try:
+                _check_json(value, alternative, components)
+                return
+            except AssertionError:
+                continue
+        raise AssertionError(f"{value!r} failed every alternative: {schema}")
+    kind = schema["type"]
+    allowed = {
+        "number": (float, int), "integer": (int,), "string": (str,),
+        "boolean": (bool,), "array": (list,), "object": (dict,), "null": (type(None),),
+    }
+    assert type(value) in allowed[kind], (value, schema)
+    if "enum" in schema:
+        assert value in schema["enum"]
+    if "minimum" in schema:
+        assert value >= schema["minimum"]
+    if schema.get("format") == "date":
+        assert date.fromisoformat(value).isoformat() == value
+    if schema.get("format") == "date-time":
+        assert datetime.fromisoformat(value).tzinfo is not None
+    if kind == "array":
+        for item in value:
+            _check_json(item, schema["items"], components)
+    if kind == "object":
+        assert set(schema.get("required", ())) <= value.keys()
+        for key, item in value.items():
+            child = schema.get("properties", {}).get(key, schema.get("additionalProperties"))
+            if child is not None:
+                _check_json(item, child, components)
+
+
+def test_http_responses_match_shared_anomaly_contract(operator_client, tmp_path):
+    history = tmp_path / "history.csv.gz"
+    with gzip.open(history, "wt", encoding="utf-8") as output:
+        output.write(
+            "meter_id,day,consumption_kwh,peer_lower_kwh,peer_upper_kwh,peer_count\n"
+            "M000346,2024-09-30,,,,3\n"
+        )
+    operator_client.app.state.history_repository = MeterHistoryRepository(history)
+    contract = yaml.safe_load(CONTRACT_PATH.read_text(encoding="utf-8"))
+    base = "/api/v1/anomalies"
+    detail = f"{base}/{{meter_id}}"
+    meter = f"{base}/M000346"
+    feedback_url = meter + "/feedback"
+    feedback = {"outcome": "confirmed", "inspector": "contract-test", "inspected_on": "2024-09-30"}
+    created = operator_client.post(feedback_url, json=feedback)
+    retry = operator_client.post(feedback_url, json=feedback)
+    notes_conflict = operator_client.post(feedback_url, json={**feedback, "notes": "Changed note"})
+    cases = [
+        ("get", base, 200, operator_client.get(base + "?selection=inspection_queue")),
+        ("get", detail, 200, operator_client.get(meter)),
+        ("get", detail + "/history", 200, operator_client.get(meter + "/history")),
+        ("get", detail + "/history", 422, operator_client.get(meter + "/history?start_date=not-a-date")),
+        ("post", detail + "/feedback", 201, created),
+        ("post", detail + "/feedback", 200, retry),
+        ("post", detail + "/feedback", 409, notes_conflict),
+        ("post", detail + "/feedback", 422, operator_client.post(
+            feedback_url, json={"outcome": "confirmed", "inspector": "contract-test"},
+        )),
+    ]
+    for method, path, status, response in cases:
+        assert response.status_code == status, response.text
+        schema = contract["paths"][path][method]["responses"][str(status)]["content"]["application/json"]["schema"]
+        _check_json(response.json(), schema, contract["components"]["schemas"])
+    assert created.json()["created"] is True
+    assert retry.json()["created"] is False
+    assert retry.json()["inspection_id"] == created.json()["inspection_id"]
+    assert notes_conflict.json()["code"] == "feedback_conflict"
+    assert notes_conflict.json()["request_id"] == notes_conflict.headers["X-Request-ID"]

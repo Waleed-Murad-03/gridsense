@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
@@ -45,7 +45,7 @@ DETAIL_ERRORS = {
 }
 FEEDBACK_ERRORS = {
     **ERRORS,
-    409: {"description": "Inspection key already has a different outcome", "model": ErrorOut},
+    409: {"description": "Inspection key already has a different outcome or notes", "model": ErrorOut},
 }
 
 
@@ -55,7 +55,10 @@ FEEDBACK_ERRORS = {
     response_model_exclude_unset=True,
     responses=ERRORS,
     summary="Ranked suspicious meters",
-    description="Roles: operator. Returns scores ordered by global pipeline rank.",
+    description=(
+        "Roles: operator. Returns scores ordered by global pipeline rank by default. "
+        "Inspection queue mode reserves up to five random audit places when top_k is at least 20."
+    ),
 )
 def list_anomalies(
     user: Annotated[User, Depends(operator_required)],
@@ -82,9 +85,15 @@ def list_anomalies(
             ),
         ),
     ] = None,
+    selection: Annotated[
+        Literal["ranked", "inspection_queue"],
+        Query(description="Use inspection_queue for the operator display with random audit picks."),
+    ] = "ranked",
 ) -> AnomalyListOut:
     try:
-        result = service.list_anomalies(feeder_id, top_k, since)
+        result = service.list_anomalies(
+            feeder_id, top_k, since, inspection_queue=selection == "inspection_queue"
+        )
     except ScoreTimestampUnavailableError as exc:
         raise APIError(422, "validation_error", str(exc)) from None
     return AnomalyListOut(**result)
@@ -152,13 +161,13 @@ def meter_history(
     responses={
         **FEEDBACK_ERRORS,
         200: {
-            "description": "Idempotent retry with the same inspection outcome",
+            "description": "Identical outcome and notes return the original inspection",
             "model": FeedbackOut,
         },
     },
     summary="Record an inspection outcome",
     description=(
-        "Roles: operator. Feedback is held in memory by this API process. "
+        "Roles: operator. Feedback is persisted for export as inspection labels. "
         "`inspected_on` participates in the idempotency key."
     ),
 )

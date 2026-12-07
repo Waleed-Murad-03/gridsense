@@ -77,8 +77,15 @@ class TrainingDatasetService:
             Path(legacy_csv_path) if legacy_csv_path is not None else None
         )
 
-    def generate(self) -> TrainingDatasetResult:
+    def generate(self, *, recorded_before: datetime | None = None) -> TrainingDatasetResult:
         persisted = self._feedback_repository.list_feedback()
+        if recorded_before is not None:
+            available = []
+            for record in persisted:
+                timestamp = _parse_datetime(record.get("created_at"))
+                if timestamp is not None and datetime.fromisoformat(timestamp) < recorded_before:
+                    available.append(record)
+            persisted = available
         legacy: list[dict[str, Any]] = []
         legacy_available = False
         if self._legacy_csv_path is not None and self._legacy_csv_path.is_file():

@@ -1,16 +1,20 @@
 # %%
+import argparse
 import os, gc, warnings
 from pathlib import Path
 import numpy as np, pandas as pd
+from config import PROCESSED_DIR, RAW_DIR
 warnings.filterwarnings("ignore")
 pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); pd.set_option("display.max_rows", 80)
 
-def find_repo_root():
-    for p in [Path.cwd(), *Path.cwd().parents]:
-        if (p / "data" / "raw").is_dir(): return p
-    raise FileNotFoundError("data/raw not found: open the notebook from inside the repository")
-ROOT = find_repo_root(); RAW = ROOT / "data" / "raw"
-STD = ROOT / "data" / "processed" / "anomaly" / "std"; OUT = ROOT / "data" / "processed" / "anomaly" / "prep"; OUT.mkdir(parents=True, exist_ok=True)
+parser = argparse.ArgumentParser(description="Prepare standardized anomaly data for scoring.")
+parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
+parser.add_argument("--std-dir", type=Path, default=PROCESSED_DIR / "std")
+parser.add_argument("--output-dir", type=Path, default=PROCESSED_DIR / "prep")
+parser.add_argument("--holiday-calendar", type=Path, help="Approved feature-mask dates (date, name, optional source)")
+args = parser.parse_args()
+RAW, STD, OUT = args.raw_dir, args.std_dir, args.output_dir
+OUT.mkdir(parents=True, exist_ok=True)
 assert (STD / "clean_meter_readings.csv.gz").exists(), "run 02_std_cleaning.py first"
 print("std input:", STD); print("output:", OUT)
 def one(pattern):
@@ -78,7 +82,6 @@ log("meter_readings", "rows read from the standard cleaning", N)
 slot = ist_slot(ts); minute = ts.dt.tz_convert(IST).dt.minute.to_numpy(); on_hour = minute == 0
 SLOT0 = slot.min(); H = int((slot.max() - SLOT0).total_seconds() // 3600) + 1
 slot_idx = ((slot - SLOT0).dt.total_seconds() // 3600).astype("int32").to_numpy()
-assert SLOT0.tz_convert(IST) == pd.Timestamp("2024-01-01 00:00", tz=IST), "first slot is not 1 Jan 00:00 IST"
 log("meter_readings", "A1: off-the-hour readings moved into their hour slot", (~on_hour).sum(), f"(:15 {int((minute == 15).sum()):,}, :30 {int((minute == 30).sum()):,}, :45 {int((minute == 45).sum()):,})")
 print("first slot:", SLOT0, "=", SLOT0.tz_convert(IST), "| last slot:", slot.max().tz_convert(IST), "| slots per meter:", H)
 
@@ -128,6 +131,8 @@ for f, fid in enumerate(feeder_ids):
         for s, e in runs(cnt >= th):
             events.append((fid, kind, SLOT0 + pd.Timedelta(hours=int(s)), SLOT0 + pd.Timedelta(hours=int(e)), int(e - s), int(cnt[s:e].max()))); OUT_MASK[fcode == f, s:e] = True
 outage_mask = pd.DataFrame(events, columns=["feeder_id", "kind", "start_ts", "end_ts", "n_hours", "max_meters_affected"]).sort_values(["start_ts", "feeder_id"]).reset_index(drop=True)
+for column in ("start_ts", "end_ts"):
+    outage_mask[column] = pd.to_datetime(outage_mask[column], utc=True)
 outage_mask["start_ist"] = outage_mask.start_ts.dt.tz_convert(IST).dt.strftime("%Y-%m-%d %H:%M"); outage_mask["end_ist_exclusive"] = outage_mask.end_ts.dt.tz_convert(IST).dt.strftime("%Y-%m-%d %H:%M")
 log("masks", "feeder-wide events", len(outage_mask), str(outage_mask.kind.value_counts().to_dict())); log("masks", "feeder-hours masked", outage_mask.n_hours.sum())
 outage_mask
@@ -135,8 +140,14 @@ outage_mask
 # %%
 # Holidays: Central Government gazetted list (Jan-Sep 2024) plus 1 Jan. The day's mean usage is compared with the same weekday on other days
 # (estimated hours and feeder-wide event hours excluded). Days that deviate by more than 15% and are not on the list are shown, not masked.
-assert H % 24 == 0
-V = np.where(present & ~Esrc & ~OUT_MASK, M, np.nan); nd = H // 24; days = pd.date_range("2024-01-01", periods=nd, freq="D")
+first_hour = SLOT0.tz_convert(IST)
+first_day = first_hour.normalize()
+before = first_hour.hour
+after = -(before + H) % 24
+V = np.where(present & ~Esrc & ~OUT_MASK, M, np.nan)
+V = np.pad(V, ((0, 0), (before, after)), constant_values=np.nan)
+nd = V.shape[1] // 24
+days = pd.date_range(first_day.tz_localize(None), periods=nd, freq="D")
 cat_arr = m_i.category.to_numpy()
 daily = pd.DataFrame({c: np.nanmean(V[cat_arr == c].reshape(-1, nd, 24), axis=(0, 2)) for c in ["household", "commercial", "industrial"]}, index=days)
 ratio_day = daily / daily.groupby(daily.index.dayofweek).transform("median")
@@ -144,7 +155,17 @@ hol = pd.DataFrame([("2024-01-01", "New Year's Day", "added by the squad (not ga
     ("2024-03-29", "Good Friday", "gazetted"), ("2024-04-11", "Id-ul-Fitr", "gazetted"), ("2024-04-17", "Ram Navami", "gazetted"), ("2024-04-21", "Mahavir Jayanti", "gazetted"),
     ("2024-05-23", "Buddha Purnima", "gazetted"), ("2024-06-17", "Bakrid / Id-ul-Zuha", "gazetted"), ("2024-07-17", "Muharram", "gazetted"), ("2024-08-15", "Independence Day", "gazetted"),
     ("2024-08-26", "Janmashtami (Vaishnava)", "gazetted"), ("2024-09-16", "Milad-un-Nabi / Id-e-Milad", "gazetted")], columns=["date", "name", "source"])
-hol["date"] = pd.to_datetime(hol.date); hol["weekday"] = hol.date.dt.day_name()
+if args.holiday_calendar:
+    calendar = pd.read_csv(args.holiday_calendar)
+    if not {"date", "name"}.issubset(calendar.columns):
+        raise ValueError("holiday calendar must contain date and name columns")
+    if "source" not in calendar:
+        calendar["source"] = args.holiday_calendar.name
+    hol = calendar[["date", "name", "source"]].copy()
+hol["date"] = pd.to_datetime(hol.date, format="%Y-%m-%d")
+if hol["date"].isna().any() or hol["date"].duplicated().any():
+    raise ValueError("holiday calendar must have one valid row per date")
+hol["weekday"] = hol.date.dt.day_name()
 hol = hol.join(ratio_day.round(2).add_prefix("ratio_"), on="date")
 hol["dip_seen_in_data"] = hol[["ratio_commercial", "ratio_industrial"]].min(axis=1) < 0.85; hol["mask_for_features"] = True
 print(hol.drop(columns="source").to_string(index=False))
@@ -201,7 +222,7 @@ print(weather.shape, "| first slot", SW0.tz_convert(IST), "| last slot", (SW0 + 
 
 # %%
 il = pd.read_csv(one("inspections.csv*"), dtype=str); il["meter_id"] = il.meter_id.str.strip().str.upper()
-assert il.meter_id.isin(meters.meter_id).all() and not il.meter_id.duplicated().any()
+assert il.meter_id.isin(meters.meter_id).all() and not il.inspection_id.duplicated().any()
 il["ts"] = pd.to_datetime(il.inspected_on).dt.tz_localize(IST).dt.tz_convert("UTC")
 inspection_labels = il[["inspection_id", "meter_id", "outcome", "inspector", "inspected_on", "ts"]]
 log("inspections", "labels", len(il), str(il.outcome.value_counts().to_dict()))
@@ -209,7 +230,7 @@ inspection_labels.head(3)
 
 # %%
 # ---- structural checks ----
-assert readings.meter_id.nunique() == 600
+assert readings.meter_id.isin(meters.meter_id).all(), "unknown meter in prepared readings"
 assert not readings.duplicated(["meter_id", "ts_start"]).any(), "duplicate (meter, hour)"
 assert (readings.ts_start.dt.tz_convert(IST).dt.minute == 0).all(), "a slot is not on an IST hour"
 assert readings.kwh.notna().all() and (readings.kwh >= 0).all()
@@ -247,7 +268,6 @@ save(quarantine, "quarantine.csv"); save(gap_log, "gap_log.csv", **fmt); save(ou
 save(hol, "holidays.csv", date_format="%Y-%m-%d"); save(meter_reference, "meter_reference.csv", float_format="%.6f")
 save(inspection_labels, "inspection_labels.csv", **fmt)
 dq = pd.DataFrame(DQ, columns=["table", "rule", "rows", "detail"]); save(dq, "data_quality_report.csv")
-assert max(os.path.getsize(p) for p in OUT.iterdir()) < 50e6, "a file is over 50 MB"
 
 # %%
 # ---- A6: what the feature pipeline should read ----

@@ -29,7 +29,7 @@ pythonpath = ["src", "."]
 
 [tool.setuptools]
 package-dir = {"" = "src", "app" = "app"}
-py-modules = ["blend", "config", "evaluate", "features", "models", "train"]
+py-modules = ["blend", "build_daily_history", "candidate", "config", "daily_history", "evaluate", "features", "models", "retraining_schedule", "temporal_blend", "train"]
 packages = [
     "app",
     "app.api",

@@ -27,6 +27,7 @@ from config import (
     MLFLOW_DIR,
     MLFLOW_EXPERIMENT,
     MODEL_VERSION,
+    PROCESSED_DIR,
     RANDOM_SEED,
     RANDOM_FOREST_ESTIMATORS,
     RAW_DIR,
@@ -38,10 +39,10 @@ from config import (
 from evaluate import (
     evaluate_models,
     forward_check,
+    ranked_inspection_review,
     select_inspection_candidates,
     split_inspection_labels_by_date,
     temporal_holdout_evaluation,
-    top_false_positives,
 )
 from features import build_features
 from models import (
@@ -104,18 +105,25 @@ def score_meters(
     ]
 
 
-def _read_inputs() -> dict[str, pd.DataFrame]:
-    prep = RAW_DIR.parent / "processed" / "anomaly" / "prep"
+def _read_inputs(
+    prep: Path = PROCESSED_DIR / "prep",
+    raw: Path = RAW_DIR,
+    *,
+    include_labels: bool = True,
+    include_readings: bool = True,
+) -> dict[str, pd.DataFrame]:
     paths = {
-        "readings": prep / "clean_meter_readings.csv.gz",
-        "meters": RAW_DIR / "meters.csv",
-        "feeders": RAW_DIR / "feeders.csv",
+        "meters": raw / "meters.csv",
+        "feeders": raw / "feeders.csv",
         "feeder_load": prep / "clean_load.csv",
         "weather": prep / "clean_weather.csv",
         "outages": prep / "feeder_outage_mask.csv",
         "holidays": prep / "holidays.csv",
-        "labels": prep / "inspection_labels.csv",
     }
+    if include_labels:
+        paths["labels"] = prep / "inspection_labels.csv"
+    if include_readings:
+        paths["readings"] = prep / "clean_meter_readings.csv.gz"
     missing = [str(path) for path in paths.values() if not path.is_file()]
     if missing:
         raise FileNotFoundError(
@@ -433,7 +441,7 @@ def main() -> None:
         flags = features[
             ["meter_id", "category", "no_consumption", "zero_share", "silent_days"]
         ].copy()
-        false_positives = top_false_positives(
+        review = ranked_inspection_review(
             blend_scores(
                 unsupervised_scores,
                 final_supervised_scores,
@@ -442,6 +450,8 @@ def main() -> None:
             features,
             inputs["labels"],
         )
+        false_positives = review.loc[review["review_status"].eq("verified_false_positive")].head(20)
+        unverified_alerts = review.loc[review["review_status"].eq("unverified_alert")].head(20)
 
         outputs = {
             "final_scores.csv": final_scores,
@@ -455,6 +465,7 @@ def main() -> None:
             "forward_check_june30.csv": june_forward,
             "temporal_holdout_summary.csv": temporal_summary,
             "top20_false_positives.csv": false_positives,
+            "top20_unverified_alerts.csv": unverified_alerts,
         }
         for name, frame in outputs.items():
             path = SCORES_DIR / name
@@ -481,7 +492,7 @@ def main() -> None:
             index="meter_id", columns="model", values="rank_mean"
         ).round(1).to_string()
     )
-    print("\nTop 20 non-confirmed meters:")
+    print("\nTop 20 alerts with verified negative inspections:")
     print(
         false_positives.to_string(index=False)
         .encode("ascii", errors="backslashreplace")

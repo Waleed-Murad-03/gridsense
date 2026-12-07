@@ -12,7 +12,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import LocalOutlierFactor
-from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold
+from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, StratifiedGroupKFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler
 from sklearn.preprocessing import StandardScaler
@@ -544,17 +544,22 @@ def fit_supervised_models(
     features: pd.DataFrame,
     labels: pd.DataFrame,
     *,
+    training_features: pd.DataFrame | None = None,
     seed: int = RANDOM_SEED,
     forest_estimators: int = RANDOM_FOREST_ESTIMATORS,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
-    """Fit final supervised models on all labels and score every meter.
+    """Fit on labelled feature rows and score the supplied population.
 
-    This function is for deployment scoring only. Evaluation must use
-    ``repeated_oof_supervised`` rather than these in-sample predictions.
+    Pass separate training features for point-in-time snapshots or an
+    evaluation in which labelled training meters are held out of scoring.
     """
     _validate_features(features, SUPERVISED_FEATURES)
+    training = features if training_features is None else training_features
+    _validate_features(training, SUPERVISED_FEATURES)
     label_frame = _label_table(labels).merge(
-        features[["meter_id", "category"]],
+        training[["meter_id", *SUPERVISED_FEATURES]].assign(
+            meter_id=training["meter_id"].astype(str)
+        ),
         on="meter_id",
         how="inner",
         validate="one_to_one",
@@ -562,11 +567,7 @@ def fit_supervised_models(
     if len(label_frame) != len(labels):
         raise ValueError("some labelled meter_ids are absent from features")
     x_all = features.loc[:, SUPERVISED_FEATURES]
-    id_to_index = {str(meter_id): idx for idx, meter_id in enumerate(features["meter_id"])}
-    labelled_indices = np.asarray(
-        [id_to_index[meter_id] for meter_id in label_frame["meter_id"]], dtype=int
-    )
-    x_labelled = x_all.iloc[labelled_indices]
+    x_labelled = label_frame.loc[:, SUPERVISED_FEATURES]
     y = label_frame["label"].to_numpy(dtype=int)
     if np.bincount(y, minlength=2).min() < 5:
         raise ValueError("final C search requires at least five examples per class")
@@ -578,3 +579,49 @@ def fit_supervised_models(
     result["logistic_probability"] = logistic.predict_proba(x_all)[:, 1]
     result["forest_probability"] = forest.predict_proba(x_all)[:, 1]
     return result, {"logistic": logistic, "forest": forest}
+
+
+def fit_inspection_models(
+    features: pd.DataFrame,
+    inspections: pd.DataFrame,
+    *,
+    seed: int = RANDOM_SEED,
+    forest_estimators: int = RANDOM_FOREST_ESTIMATORS,
+    fit_forest: bool = True,
+) -> tuple[pd.DataFrame, dict[str, object]]:
+    """Fit eligible inspection snapshots, grouping repeats of a meter in tuning."""
+    _validate_features(features, SUPERVISED_FEATURES)
+    x = inspections.loc[:, SUPERVISED_FEATURES]
+    labels = pd.to_numeric(inspections["label"], errors="raise")
+    if not labels.isin([0, 1]).all():
+        raise ValueError("inspection labels must be 0 or 1")
+    y = labels.to_numpy(dtype=int)
+    groups = inspections["meter_id"].to_numpy()
+    meter_counts = inspections["meter_id"].value_counts()
+    sample_weight = inspections["meter_id"].map(meter_counts).rdiv(1).to_numpy()
+    distinct = inspections.groupby(labels)["meter_id"].nunique().reindex([0, 1], fill_value=0)
+    if distinct.min() < 5:
+        raise ValueError("inspection fitting requires five distinct meters per class")
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+    pairs = [
+        (train, test) for train, test in cv.split(x, y, groups)
+        if len(np.unique(y[train])) == 2 and len(np.unique(y[test])) == 2
+    ]
+    search = _logistic_search(seed, 5)
+    logistic = (
+        search.set_params(cv=pairs) if len(pairs) >= 2
+        else search.estimator.set_params(classifier__C=1.0)
+    )
+    x_all = features.loc[:, SUPERVISED_FEATURES]
+    logistic.fit(x, y, classifier__sample_weight=sample_weight)
+    result = features[["meter_id", "category"]].assign(
+        logistic_probability=logistic.predict_proba(x_all)[:, 1],
+    )
+    models = {"logistic": logistic}
+    if fit_forest:
+        forest = _random_forest_pipeline(seed, forest_estimators).fit(
+            x, y, classifier__sample_weight=sample_weight
+        )
+        result["forest_probability"] = forest.predict_proba(x_all)[:, 1]
+        models["forest"] = forest
+    return result, models
