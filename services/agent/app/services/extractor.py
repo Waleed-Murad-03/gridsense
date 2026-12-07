@@ -3,7 +3,7 @@ from langchain_openai import ChatOpenAI
 
 from app.schemas.complaint import ComplaintExtraction
 
-PROMPT_VERSION = "extract-v1"
+PROMPT_VERSION = "extract-v2"
 
 SYSTEM_PROMPT = """You read customer complaints for an electricity distribution company in India.
 For ONE complaint, fill in every field of the ComplaintExtraction schema.
@@ -14,8 +14,10 @@ Safety rules:
 
 Field rules:
 - category, choose exactly one:
-  outage_feeder: the whole street, colony or area has no power.
-  no_power_single: only the customer's own connection is off; neighbours have supply.
+  outage_feeder: the street, colony or area has no power, or the customer has no power
+                 and does not say whether neighbours have supply.
+  no_power_single: only when the customer clearly says that neighbours or the rest of
+                   the street still have supply.
   voltage: low, high or fluctuating voltage, flickering lights.
   hazard: danger to people, such as sparks, smoke, fire, burning smell, fallen or low wires,
           a leaning or broken pole, electric shock, or exposed equipment.
