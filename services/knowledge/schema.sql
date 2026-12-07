@@ -18,3 +18,15 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     body text NOT NULL,
     embedding real[] NOT NULL CHECK (cardinality(embedding) = 768)
 );
+
+-- One rating per person per answer; sending again replaces it. request_id is the answer's audit_log.request_id.
+CREATE TABLE IF NOT EXISTS knowledge_feedback (
+    request_id text NOT NULL,
+    actor text NOT NULL,
+    helpful boolean NOT NULL,
+    comment text CHECK (char_length(comment) <= 1000),
+    index_version text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (request_id, actor)
+);

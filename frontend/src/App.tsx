@@ -10,8 +10,9 @@ const modules = [
 ];
 
 function App() {
-  if (window.location.pathname.replace(/\/$/, "") === "/knowledge") return <KnowledgePage />;
+  // No router yet: each panel lives at its own path.
   if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
+  if (window.location.pathname.startsWith("/knowledge")) return <KnowledgePage />;
 
   return (
     <div className="min-h-screen">

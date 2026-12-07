@@ -19,21 +19,24 @@ export class ApiError extends Error {
   }
 }
 
-function isErrorBody(value: unknown): value is ApiErrorBody {
+export function isErrorBody(value: unknown): value is ApiErrorBody {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   return typeof v.code === "string" && typeof v.message === "string";
 }
 
 export async function requestResponse(path: string, token: string,
-                                      options: { signal?: AbortSignal; body?: FormData; accept?: string } = {}): Promise<Response> {
+                                      options: { signal?: AbortSignal; body?: FormData; accept?: string;
+                                                 put?: unknown } = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: options.accept ?? "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.put !== undefined) headers["Content-Type"] = "application/json";
 
   let response: Response;
   try {
-    response = await fetch(path, { headers, signal: options.signal,
-      method: options.body === undefined ? "GET" : "POST", body: options.body });
+    response = await fetch(path, options.put !== undefined
+      ? { headers, signal: options.signal, method: "PUT", body: JSON.stringify(options.put) }
+      : { headers, signal: options.signal, method: options.body === undefined ? "GET" : "POST", body: options.body });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(0, "network_error", "The knowledge service could not be reached. Is it running?", null);

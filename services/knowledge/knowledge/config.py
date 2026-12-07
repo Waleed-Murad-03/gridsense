@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[3]
 RAW = ROOT / "data/raw/documents"
 REVIEW = ROOT / "data/processed/knowledge"
 PIPELINE = "KB-v3"
-PROMPT = "evidence-selection-v1"
+PROMPT = "grounded-answer-v1"
 DIMENSIONS = 768
 
 

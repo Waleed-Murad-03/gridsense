@@ -1,6 +1,7 @@
-import { ApiError, requestResponse } from "./http";
+import { ApiError, isErrorBody, requestResponse } from "./http";
 
-interface Citation {
+/** contract: components.schemas.Citation */
+export interface Citation {
   document: string;
   title: string;
   section: string;
@@ -8,16 +9,27 @@ interface Citation {
   page: number;
   effective: string;
   snippet: string;
+  text: string;
+  chunk_id: string;
 }
 
+/** contract: components.schemas.Answer */
 export interface Answer {
   answer: string;
   refused: boolean;
+  reason: string;
+  citations: Citation[];
+  request_id: string;
+}
+
+/** One verified sentence and the citations known so far. */
+export interface Delta {
+  text: string;
   citations: Citation[];
 }
 
 export async function streamAnswer(question: string, token: string, signal: AbortSignal,
-                                   onText: (text: string) => void): Promise<Answer> {
+                                   onDelta: (delta: Delta) => void): Promise<Answer> {
   const query = new URLSearchParams({ question });
   const response = await requestResponse(`/api/v1/ask/stream?${query}`, token,
     { accept: "text/event-stream", signal });
@@ -38,11 +50,12 @@ export async function streamAnswer(question: string, token: string, signal: Abor
         const lines = pending.slice(0, boundary.index).split(/\r?\n/);
         pending = pending.slice(boundary.index + boundary[0].length);
         const event = lines.find(line => line.startsWith("event:"))?.slice(6).trim();
-        if (event !== "delta" && event !== "answer") continue;
+        if (event !== "delta" && event !== "answer" && event !== "error") continue;
         const data = JSON.parse(lines.filter(line => line.startsWith("data:"))
           .map(line => line.slice(5).trimStart()).join("\n"));
-        if (event === "delta" && typeof data?.text === "string") onText(data.text);
+        if (event === "delta" && typeof data?.text === "string" && Array.isArray(data.citations)) onDelta(data);
         else if (event === "answer" && typeof data?.answer === "string" && Array.isArray(data.citations)) return data;
+        else if (event === "error" && isErrorBody(data)) throw new ApiError(503, data.code, data.message, data.request_id);
         else throw invalid("The knowledge service sent an invalid answer event.");
       }
       if (done) throw invalid("The stream ended before the answer was complete. Please retry.");
