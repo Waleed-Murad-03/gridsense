@@ -4,6 +4,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.repositories.score_repository import StubScoreRepository
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CONTRACT_PATH = REPO_ROOT / "contracts" / "api" / "anomaly.yaml"
@@ -61,7 +62,9 @@ def _assert_schema_matches(contract_schema, app_schema, contract, openapi):
 
 def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields():
     contract = yaml.safe_load(CONTRACT_PATH.read_text(encoding="utf-8"))
-    with TestClient(create_app()) as client:
+    with TestClient(
+        create_app(score_repository=StubScoreRepository())
+    ) as client:
         openapi = client.get("/openapi.json").json()
 
     for path, operations in contract["paths"].items():

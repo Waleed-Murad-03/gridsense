@@ -17,6 +17,7 @@ from app.services.anomaly_service import (
     AnomalyService,
     FeedbackConflictError,
     MeterNotFoundError,
+    ScoreTimestampUnavailableError,
 )
 
 router = APIRouter(prefix="/anomalies", tags=["anomalies"])
@@ -26,6 +27,7 @@ ERRORS = {
     401: {"description": "No or invalid token", "model": ErrorOut},
     403: {"description": "Role not allowed", "model": ErrorOut},
     422: {"description": "Validation error", "model": ErrorOut},
+    503: {"description": "Score data unavailable", "model": ErrorOut},
 }
 DETAIL_ERRORS = {
     **ERRORS,
@@ -40,13 +42,14 @@ FEEDBACK_ERRORS = {
 @router.get(
     "",
     response_model=AnomalyListOut,
+    response_model_exclude_unset=True,
     responses=ERRORS,
     summary="Ranked suspicious meters",
-    description="Roles: operator. Returns fixed stub scores ordered by global rank.",
+    description="Roles: operator. Returns scores ordered by global pipeline rank.",
 )
 def list_anomalies(
-    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
     user: Annotated[User, Depends(operator_required)],
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
     feeder_id: Annotated[
         str,
         Query(
@@ -63,17 +66,24 @@ def list_anomalies(
         datetime,
         Query(
             examples=["2024-09-01T00:00:00Z"],
-            description="Optional ISO datetime; retain scores at or after this time.",
+            description=(
+                "Optional ISO datetime; retains scores at or after this time. "
+                "Requires a scored_at column in the score CSV."
+            ),
         ),
     ] = None,
 ) -> AnomalyListOut:
-    result = service.list_anomalies(feeder_id, top_k, since)
+    try:
+        result = service.list_anomalies(feeder_id, top_k, since)
+    except ScoreTimestampUnavailableError as exc:
+        raise APIError(422, "validation_error", str(exc)) from None
     return AnomalyListOut(**result)
 
 
 @router.get(
     "/{meter_id}",
     response_model=AnomalyDetailOut,
+    response_model_exclude_unset=True,
     responses=DETAIL_ERRORS,
     summary="Meter history, features and peer comparison",
     description=(
@@ -86,8 +96,8 @@ def anomaly_detail(
         str,
         Path(pattern=r"^M\d{6}$", examples=["M000346"]),
     ],
-    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
     user: Annotated[User, Depends(operator_required)],
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
 ) -> AnomalyDetailOut:
     try:
         return AnomalyDetailOut(**service.get_anomaly(meter_id))
@@ -108,8 +118,8 @@ def anomaly_detail(
     },
     summary="Record an inspection outcome",
     description=(
-        "Roles: operator. Feedback is held in memory by the stub. `inspected_on` "
-        "participates in the idempotency key."
+        "Roles: operator. Feedback is held in memory by this API process. "
+        "`inspected_on` participates in the idempotency key."
     ),
 )
 def record_feedback(
@@ -119,8 +129,8 @@ def record_feedback(
     ],
     body: FeedbackIn,
     response: Response,
-    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
     user: Annotated[User, Depends(operator_required)],
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
 ) -> FeedbackOut:
     if (
         body.outcome is None

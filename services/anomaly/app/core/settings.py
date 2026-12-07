@@ -1,23 +1,58 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 DEV_JWT_SECRET = "local-development-only-not-a-real-secret"
+SERVICE_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = SERVICE_ROOT.parents[1]
+DEFAULT_SCORE_CSV = (
+    REPO_ROOT
+    / "data"
+    / "processed"
+    / "anomaly"
+    / "scores"
+    / "final_scores.csv"
+)
+DEFAULT_METER_CSV = REPO_ROOT / "data" / "raw" / "meters.csv"
 
 
 @dataclass(frozen=True)
 class Settings:
     jwt_secret: str
     environment: str
+    score_csv_path: Path
+    meter_csv_path: Path
+    flags_csv_path: Path
 
     @classmethod
     def from_env(cls, env=None) -> "Settings":
         env = os.environ if env is None else env
+        score_csv_path = cls._resolve_path(
+            env.get("ANOMALY_SCORE_CSV") or DEFAULT_SCORE_CSV
+        )
+        meter_csv_path = cls._resolve_path(
+            env.get("ANOMALY_METER_METADATA_CSV") or DEFAULT_METER_CSV
+        )
+        flags_csv_path = cls._resolve_path(
+            env.get("ANOMALY_FLAGS_CSV")
+            or score_csv_path.parent / "no_consumption_flags.csv"
+        )
         settings = cls(
             jwt_secret=env.get("ANOMALY_JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("ANOMALY_ENV") or "local",
+            score_csv_path=score_csv_path,
+            meter_csv_path=meter_csv_path,
+            flags_csv_path=flags_csv_path,
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise ValueError("ANOMALY_JWT_SECRET must be set outside local development")
         if len(settings.jwt_secret) < 16:
             raise ValueError("ANOMALY_JWT_SECRET must be at least 16 characters")
         return settings
+
+    @staticmethod
+    def _resolve_path(path: str | Path) -> Path:
+        value = Path(path).expanduser()
+        if not value.is_absolute():
+            value = REPO_ROOT / value
+        return value.resolve()
