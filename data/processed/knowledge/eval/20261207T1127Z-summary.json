@@ -1,0 +1,90 @@
+{
+  "section:hybrid": {
+    "chunks": 37,
+    "questions": 40,
+    "hit@1_fused": 0.875,
+    "hit@3_fused": 1.0,
+    "hit@5_fused": 1.0,
+    "hit@10_fused": 1.0,
+    "mrr_fused": 0.938,
+    "hit@1_reranked": 0.938,
+    "hit@3_reranked": 1.0,
+    "mrr_reranked": 0.969,
+    "context_recall": 0.969,
+    "refusal_accuracy": 0.975,
+    "correct_answers": 0.969,
+    "false_refusals": 0.0,
+    "wrong_answers": 0.031,
+    "false_answers": 0.0,
+    "citation_correctness": 1.0,
+    "faithfulness": 0.97,
+    "cites_gold": 1.0,
+    "refusal_reasons": {
+      "below_relevance_threshold": 8
+    },
+    "failures": {
+      "retrieval_miss": 1
+    },
+    "median_seconds": 3.0,
+    "p90_seconds": 4.34
+  },
+  "clause:hybrid": {
+    "chunks": 64,
+    "questions": 40,
+    "hit@1_fused": 0.844,
+    "hit@3_fused": 1.0,
+    "hit@5_fused": 1.0,
+    "hit@10_fused": 1.0,
+    "mrr_fused": 0.922,
+    "hit@1_reranked": 0.938,
+    "hit@3_reranked": 1.0,
+    "mrr_reranked": 0.969,
+    "context_recall": 0.969,
+    "refusal_accuracy": 0.95,
+    "correct_answers": 0.938,
+    "false_refusals": 0.0,
+    "wrong_answers": 0.062,
+    "false_answers": 0.0,
+    "citation_correctness": 1.0,
+    "faithfulness": 1.0,
+    "cites_gold": 0.969,
+    "refusal_reasons": {
+      "below_relevance_threshold": 8
+    },
+    "failures": {
+      "generation_wrong": 1,
+      "retrieval_miss": 1
+    },
+    "median_seconds": 4.115,
+    "p90_seconds": 4.58
+  },
+  "section:dense": {
+    "chunks": 37,
+    "questions": 40,
+    "hit@1_fused": 0.875,
+    "hit@3_fused": 0.969,
+    "hit@5_fused": 1.0,
+    "hit@10_fused": 1.0,
+    "mrr_fused": 0.923,
+    "hit@1_reranked": 0.969,
+    "hit@3_reranked": 1.0,
+    "mrr_reranked": 0.984,
+    "context_recall": 0.969,
+    "refusal_accuracy": 0.975,
+    "correct_answers": 0.969,
+    "false_refusals": 0.0,
+    "wrong_answers": 0.031,
+    "false_answers": 0.0,
+    "citation_correctness": 1.0,
+    "faithfulness": 0.973,
+    "cites_gold": 1.0,
+    "refusal_reasons": {
+      "below_relevance_threshold": 8
+    },
+    "failures": {
+      "retrieval_miss": 1
+    },
+    "median_seconds": 2.74,
+    "p90_seconds": 3.58
+  }
+}
