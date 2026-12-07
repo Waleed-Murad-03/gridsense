@@ -1,8 +1,10 @@
 # Anomaly API contract deviations
 
-The baseline is `contracts/api/anomaly.yaml`; that shared file is unchanged.
-All schema additions below are optional in OpenAPI and are marked as extensions
-in the generated API descriptions.
+The baseline is `contracts/api/anomaly.yaml`. The additive
+`GET /api/v1/anomalies/{meter_id}/history` endpoint is now defined there. It
+serves measured daily totals and peer quartiles for the inspection chart.
+Optional additions to earlier endpoints are marked as extensions in their
+generated OpenAPI descriptions.
 
 ## Optional response extensions
 
@@ -10,13 +12,13 @@ in the generated API descriptions.
   label rows without an extra detail request.
 - `AnomalyDetail` adds `sanctioned_kw` and `history_daily`. The latter contains
   up to 90 daily points with `day`, `kwh_mean`, `peer_p10`, `peer_median`, and
-  `peer_p90`; these points support the inspection chart.
+  `peer_p90` in the legacy stub response.
 - `AnomalyDetail` also adds `score`, `rank`, and `reasons` to expose the
   current list score and its feature-name explanations in the detail view.
 - The existing numeric `history_kwh` and `peer_band_kwh` arrays are retained
   unchanged. `history_kwh` represents missing daily readings as `0.0` only to
   preserve the contract's numeric-array type; `history_daily.kwh_mean` is
-  `null` for a meter that stopped reporting and is the preferred chart series.
+  `null` for a meter that stopped reporting in the stub.
 - `Feedback` adds `label_id`, `created`, and `used_for_training`; the existing
   `inspection_id` and `status` fields remain present.
 - `FeedbackIn` adds optional `inspected_on` to form the retry key. The OpenAPI

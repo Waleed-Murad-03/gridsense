@@ -1,4 +1,6 @@
+import csv
 import logging
+import zlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,6 +11,7 @@ from app.core.config import SERVICE_VERSION
 from app.core.errors import register_error_handlers
 from app.core.request_id import add_request_id
 from app.core.settings import Settings
+from app.repositories.history_repository import MeterHistoryRepository
 from app.repositories.score_repository import (
     CsvScoreRepository,
     ScoreRepository,
@@ -33,6 +36,13 @@ async def lifespan(app: FastAPI):
         except ScoreRepositoryLoadError as exc:
             app.state.score_load_error = str(exc)
             LOGGER.error("Anomaly score data could not be loaded: %s", exc)
+    app.state.history_repository = None
+    try:
+        app.state.history_repository = MeterHistoryRepository(
+            app.state.settings.history_csv_path
+        )
+    except (OSError, ValueError, EOFError, csv.Error, zlib.error) as exc:
+        LOGGER.warning("Daily meter history could not be loaded: %s", exc)
     yield
     app.state.model = None
 

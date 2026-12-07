@@ -14,6 +14,9 @@ DEFAULT_SCORE_CSV = (
     / "final_scores.csv"
 )
 DEFAULT_METER_CSV = REPO_ROOT / "data" / "raw" / "meters.csv"
+DEFAULT_HISTORY_CSV = (
+    REPO_ROOT / "data" / "processed" / "anomaly" / "history" / "daily_meter_history.csv.gz"
+)
 
 
 @dataclass(frozen=True)
@@ -23,6 +26,7 @@ class Settings:
     score_csv_path: Path
     meter_csv_path: Path
     flags_csv_path: Path
+    history_csv_path: Path = DEFAULT_HISTORY_CSV
 
     @classmethod
     def from_env(cls, env=None) -> "Settings":
@@ -43,6 +47,9 @@ class Settings:
             score_csv_path=score_csv_path,
             meter_csv_path=meter_csv_path,
             flags_csv_path=flags_csv_path,
+            history_csv_path=cls._resolve_path(
+                env.get("ANOMALY_HISTORY_CSV") or DEFAULT_HISTORY_CSV
+            ),
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise ValueError("ANOMALY_JWT_SECRET must be set outside local development")
