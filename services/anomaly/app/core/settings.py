@@ -17,6 +17,15 @@ DEFAULT_METER_CSV = REPO_ROOT / "data" / "raw" / "meters.csv"
 DEFAULT_HISTORY_CSV = (
     REPO_ROOT / "data" / "processed" / "anomaly" / "history" / "daily_meter_history.csv.gz"
 )
+DEFAULT_FEEDBACK_DB = SERVICE_ROOT / ".local" / "inspection_feedback.sqlite3"
+DEFAULT_LEGACY_INSPECTIONS_CSV = (
+    REPO_ROOT
+    / "data"
+    / "processed"
+    / "anomaly"
+    / "prep"
+    / "inspection_labels.csv"
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +35,13 @@ class Settings:
     score_csv_path: Path
     meter_csv_path: Path
     flags_csv_path: Path
+    feedback_db_path: Path
+    legacy_inspections_csv_path: Path
     history_csv_path: Path = DEFAULT_HISTORY_CSV
+
+    @property
+    def uses_dev_secret(self) -> bool:
+        return self.jwt_secret == DEV_JWT_SECRET
 
     @classmethod
     def from_env(cls, env=None) -> "Settings":
@@ -41,12 +56,21 @@ class Settings:
             env.get("ANOMALY_FLAGS_CSV")
             or score_csv_path.parent / "no_consumption_flags.csv"
         )
+        feedback_db_path = cls._resolve_path(
+            env.get("ANOMALY_FEEDBACK_DB") or DEFAULT_FEEDBACK_DB
+        )
+        legacy_inspections_csv_path = cls._resolve_path(
+            env.get("ANOMALY_LEGACY_INSPECTIONS_CSV")
+            or DEFAULT_LEGACY_INSPECTIONS_CSV
+        )
         settings = cls(
             jwt_secret=env.get("ANOMALY_JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("ANOMALY_ENV") or "local",
             score_csv_path=score_csv_path,
             meter_csv_path=meter_csv_path,
             flags_csv_path=flags_csv_path,
+            feedback_db_path=feedback_db_path,
+            legacy_inspections_csv_path=legacy_inspections_csv_path,
             history_csv_path=cls._resolve_path(
                 env.get("ANOMALY_HISTORY_CSV") or DEFAULT_HISTORY_CSV
             ),

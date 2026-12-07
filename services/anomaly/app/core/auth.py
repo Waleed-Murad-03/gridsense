@@ -150,7 +150,7 @@ if __name__ == "__main__":
     p.add_argument("--role", default="operator", choices=ROLES)
     p.add_argument("--user", default="demo")
     p.add_argument("--minutes", type=float, default=60)
-    p.add_argument("--env-file", default=".env", help="read FORECAST_JWT_SECRET from this file if it exists")
+    p.add_argument("--env-file", default=".env", help="read ANOMALY_JWT_SECRET from this file if it exists")
     a = p.parse_args()
     if a.env_file and Path(a.env_file).exists():
         from dotenv import load_dotenv

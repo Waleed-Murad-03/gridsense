@@ -15,6 +15,7 @@ function stubFetch(response: Response | Error) {
 
 describe("apiGet", () => {
   it("sends the token only in the Authorization header, never in the URL", async () => {
+    vi.stubEnv("VITE_DEV_API_TOKEN", "");
     vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "secret.token.value");
     const fetchMock = stubFetch(jsonResponse({ ok: 1 }));
     await expect(apiGet<{ ok: number }>("/api/v1/forecast/F01")).resolves.toEqual({ ok: 1 });
@@ -25,6 +26,7 @@ describe("apiGet", () => {
   });
 
   it("sends no Authorization header when no token is set", async () => {
+    vi.stubEnv("VITE_DEV_API_TOKEN", "");
     vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "");
     const fetchMock = stubFetch(jsonResponse({}));
     await apiGet("/x");

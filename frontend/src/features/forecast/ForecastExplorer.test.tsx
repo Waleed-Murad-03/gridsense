@@ -24,6 +24,7 @@ function mockApi(overrides: Partial<Record<"forecast" | "summary" | "accuracy" |
     if (forecast) return (overrides.forecast ?? (() => jsonResponse(makeForecast(forecast[1]))))(url);
     return jsonResponse({ code: "not_found", message: "no route", request_id: "x" }, 404);
   }));
+  vi.stubEnv("VITE_DEV_API_TOKEN", "");
   vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "dev.token.here");
   return calls;
 }
@@ -86,6 +87,7 @@ describe("ForecastExplorer", () => {
 
   it("warns when no development token is configured", async () => {
     mockApi();
+    vi.stubEnv("VITE_DEV_API_TOKEN", "");
     vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "");
     renderWithClient(<ForecastExplorer />);
     expect(screen.getByText("No sign-in token configured")).toBeInTheDocument();

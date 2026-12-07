@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.core.auth import User, current_user
 from app.core.settings import Settings
 from app.main import create_app
+from app.repositories.feedback_repository import SQLiteFeedbackRepository
 from app.repositories.score_repository import StubScoreRepository
 
 HISTORY_URL = "/api/v1/anomalies/M000346/history"
@@ -25,6 +26,7 @@ def history_app(tmp_path, content):
     app = create_app(
         settings=Settings.from_env({"ANOMALY_HISTORY_CSV": str(path)}),
         score_repository=StubScoreRepository(),
+        feedback_repository=SQLiteFeedbackRepository(tmp_path / "feedback.sqlite3"),
     )
     app.dependency_overrides[current_user] = lambda: User(
         username="test-operator", role="operator"
