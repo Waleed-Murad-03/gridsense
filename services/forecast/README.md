@@ -131,7 +131,7 @@ The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
 | Variable | Meaning | Default (local use only) |
 |---|---|---|
 | `FORECAST_ENV` | `local`, or anything else for a real deployment | `local` |
-| `FORECAST_JWT_SECRET` | The secret used to check tokens; it must match what the Platform login signs with | A development secret; **refused unless `FORECAST_ENV=local`** |
+| `JWT_SECRET` | The secret used to check tokens; the same name the whole team uses (root `.env.example`), and it must match what the Platform login signs with | A development secret; **refused unless `FORECAST_ENV=local`** |
 | `FORECAST_MODEL_DIR` | The folder with `lstm-v1-full/`, `lstm-v1/` and `rolling/` | `services/forecast/models` |
 | `FORECAST_MODEL_VERSION` | The model that makes the forecasts | `lstm-v1-full` |
 | `FORECAST_SCORED_MODEL_VERSION` | The model whose test scores the accuracy route shows | `lstm-v1` |
@@ -147,7 +147,7 @@ The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
 
 ```powershell
 Copy-Item .env.example .env
-python -c "import secrets; print('FORECAST_JWT_SECRET=' + secrets.token_urlsafe(32))"   # paste into .env
+python -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(32))"   # paste into .env
 ```
 
 ### Start the service
@@ -170,7 +170,7 @@ $pl = python -m app.core.auth --role planner --minutes 120
 ```
 
 **Token format:**
-- a JWT signed with HS256 using `FORECAST_JWT_SECRET`
+- a JWT signed with HS256 using `JWT_SECRET`
 - claims `sub` (the user), `role` and `exp` (the expiry time)
 - sent as `Authorization: Bearer <token>`
 
