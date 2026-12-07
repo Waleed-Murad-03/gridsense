@@ -1,9 +1,14 @@
+from dataclasses import dataclass
+
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from pydantic import ValidationError
 
 from app.schemas.complaint import ComplaintExtraction
 
 PROMPT_VERSION = "extract-v2"
+MAX_ATTEMPTS = 2
 
 SYSTEM_PROMPT = """You read customer complaints for an electricity distribution company in India.
 For ONE complaint, fill in every field of the ComplaintExtraction schema.
@@ -36,6 +41,14 @@ Field rules:
 - summary: one short sentence in English."""
 
 
+@dataclass(frozen=True)
+class ExtractionOutcome:
+    result: ComplaintExtraction | None
+    attempts: int
+    escalate: bool
+    reason: str | None
+
+
 def build_extractor(model_name: str):
     """Create the language model once, set up to return a ComplaintExtraction."""
     llm = ChatOpenAI(model=model_name, timeout=30, max_retries=1)
@@ -52,4 +65,34 @@ def extract(extractor, text: str, area_text: str | None = None) -> ComplaintExtr
     )
     return extractor.invoke(
         [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=complaint)]
+    )
+
+
+def safe_extract(
+    extractor, text: str, area_text: str | None = None
+) -> ExtractionOutcome:
+    """Like extract, but never crashes. Retries an invalid answer once, then escalates."""
+    last_problem = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            result = extract(extractor, text, area_text)
+        except (ValidationError, OutputParserException) as error:
+            last_problem = f"invalid model output ({type(error).__name__})"
+            continue
+        except Exception as error:  # provider down, timeout, wrong key
+            return ExtractionOutcome(
+                result=None,
+                attempts=attempt,
+                escalate=True,
+                reason=f"language model unavailable ({type(error).__name__})",
+            )
+        if result is None:
+            last_problem = "model returned no structured answer"
+            continue
+        return ExtractionOutcome(
+            result=result, attempts=attempt, escalate=False, reason=None
+        )
+
+    return ExtractionOutcome(
+        result=None, attempts=MAX_ATTEMPTS, escalate=True, reason=last_problem
     )
