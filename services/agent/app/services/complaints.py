@@ -44,6 +44,10 @@ class ComplaintLog:
                 )
         return cls(records)
 
+    def add(self, record: ComplaintRecord) -> None:
+        """Remember a new complaint, so later complaints can see it (SOP-01)."""
+        self._records.append(record)
+
     def nearby(
         self, feeder_id: str, at: datetime, window_minutes: int = SOP01_WINDOW_MINUTES
     ) -> NearbyComplaints:
