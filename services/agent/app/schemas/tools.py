@@ -18,3 +18,11 @@ class Crew(BaseModel):
     zone: str
     skill: str
     base: str
+
+
+class NearbyComplaints(BaseModel):
+    feeder_id: str
+    window_minutes: int
+    complaint_ids: list[str]
+    distinct_customers: int
+    probable_feeder_outage: bool
