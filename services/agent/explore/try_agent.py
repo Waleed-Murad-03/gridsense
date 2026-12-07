@@ -27,6 +27,7 @@ from app.services.operations import OperationsData  # noqa: E402
 from app.services.service_clients import ServiceClients  # noqa: E402
 from app.services.tools import ToolContext, build_tools  # noqa: E402
 from stubs.main import app as stub_app  # noqa: E402
+from app.services.decision import decide  # noqa: E402
 
 CASES = {
     "C00026": "Fifth customer in the F03 burst (SOP-01)",
@@ -73,14 +74,24 @@ with TestClient(stub_app) as http:
         )
         draft = run_agent(agent, case)
 
+        plan = decide(
+            outcome.result,
+            draft,
+            ctx.trace,
+            match.feeder_id if match else None,
+            match.zone if match else None,
+            received,
+            match.customers if match else None,
+        )
+
         print(f"Category: {outcome.result.category}   Hazard: {outcome.result.hazard}")
         print(f"Tools used: {[record.tool for record in ctx.trace] or 'none'}")
-        if draft is None:
-            print("No draft returned (budget or error) -> would escalate to a human")
-            continue
-        print(f"Action: {draft.recommended_action}   Crew: {draft.suggested_crew_id}")
-        print(f"Situation: {draft.situation}")
-        for fact in draft.evidence:
-            print(f"  - {fact}")
-        if draft.gaps:
-            print(f"Gaps: {draft.gaps}")
+        print(
+            f"AI proposed: {draft.recommended_action if draft else 'nothing'}"
+            f"   crew {draft.suggested_crew_id if draft else None}"
+        )
+        print(
+            f"CODE DECIDED: {plan.action}   crew {plan.crew_id}   "
+            f"priority {plan.priority_band} ({plan.priority_score})   status {plan.status}"
+        )
+        print(f"Rules applied: {plan.rules_applied or 'none'}")
