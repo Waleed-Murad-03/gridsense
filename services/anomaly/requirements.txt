@@ -1,0 +1,10 @@
+fastapi[standard]>=0.115
+pydantic>=2.8
+uvicorn>=0.30
+python-dotenv>=1.0
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+mlflow>=2.14
+pyarrow>=17
+PyYAML>=6.0

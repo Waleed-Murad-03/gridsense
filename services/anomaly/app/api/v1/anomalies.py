@@ -1,0 +1,150 @@
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, Response
+
+from app.api.deps import get_anomaly_service
+from app.core.auth import User, require_roles
+from app.core.errors import APIError
+from app.schemas.anomaly import (
+    AnomalyDetailOut,
+    AnomalyListOut,
+    ErrorOut,
+    FeedbackIn,
+    FeedbackOut,
+)
+from app.services.anomaly_service import (
+    AnomalyService,
+    FeedbackConflictError,
+    MeterNotFoundError,
+)
+
+router = APIRouter(prefix="/anomalies", tags=["anomalies"])
+operator_required = require_roles("operator")
+
+ERRORS = {
+    401: {"description": "No or invalid token", "model": ErrorOut},
+    403: {"description": "Role not allowed", "model": ErrorOut},
+    422: {"description": "Validation error", "model": ErrorOut},
+}
+DETAIL_ERRORS = {
+    **ERRORS,
+    404: {"description": "Unknown meter", "model": ErrorOut},
+}
+FEEDBACK_ERRORS = {
+    **ERRORS,
+    409: {"description": "Inspection key already has a different outcome", "model": ErrorOut},
+}
+
+
+@router.get(
+    "",
+    response_model=AnomalyListOut,
+    responses=ERRORS,
+    summary="Ranked suspicious meters",
+    description="Roles: operator. Returns fixed stub scores ordered by global rank.",
+)
+def list_anomalies(
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
+    user: Annotated[User, Depends(operator_required)],
+    feeder_id: Annotated[
+        str,
+        Query(
+            pattern=r"^F(?:0[1-9]|1[0-2])$",
+            examples=["F07"],
+            description="Optional feeder filter; valid values are F01 through F12.",
+        ),
+    ] = None,
+    top_k: Annotated[
+        int,
+        Query(ge=1, le=200, examples=[20]),
+    ] = 20,
+    since: Annotated[
+        datetime,
+        Query(
+            examples=["2024-09-01T00:00:00Z"],
+            description="Optional ISO datetime; retain scores at or after this time.",
+        ),
+    ] = None,
+) -> AnomalyListOut:
+    result = service.list_anomalies(feeder_id, top_k, since)
+    return AnomalyListOut(**result)
+
+
+@router.get(
+    "/{meter_id}",
+    response_model=AnomalyDetailOut,
+    responses=DETAIL_ERRORS,
+    summary="Meter history, features and peer comparison",
+    description=(
+        "Roles: operator. Contract fields remain unchanged; score, rank, reasons, "
+        "sanctioned_kw and history_daily are optional extensions."
+    ),
+)
+def anomaly_detail(
+    meter_id: Annotated[
+        str,
+        Path(pattern=r"^M\d{6}$", examples=["M000346"]),
+    ],
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
+    user: Annotated[User, Depends(operator_required)],
+) -> AnomalyDetailOut:
+    try:
+        return AnomalyDetailOut(**service.get_anomaly(meter_id))
+    except MeterNotFoundError:
+        raise APIError(404, "meter_not_found", f"unknown meter_id '{meter_id}'") from None
+
+
+@router.post(
+    "/{meter_id}/feedback",
+    response_model=FeedbackOut,
+    status_code=201,
+    responses={
+        **FEEDBACK_ERRORS,
+        200: {
+            "description": "Idempotent retry with the same inspection outcome",
+            "model": FeedbackOut,
+        },
+    },
+    summary="Record an inspection outcome",
+    description=(
+        "Roles: operator. Feedback is held in memory by the stub. `inspected_on` "
+        "participates in the idempotency key."
+    ),
+)
+def record_feedback(
+    meter_id: Annotated[
+        str,
+        Path(pattern=r"^M\d{6}$", examples=["M000346"]),
+    ],
+    body: FeedbackIn,
+    response: Response,
+    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
+    user: Annotated[User, Depends(operator_required)],
+) -> FeedbackOut:
+    if (
+        body.outcome is None
+        or body.inspector is None
+        or not body.inspector.strip()
+        or body.inspected_on is None
+    ):
+        raise APIError(
+            422,
+            "validation_error",
+            "outcome, inspector, and inspected_on are required",
+        )
+    try:
+        feedback, created = service.record_feedback(
+            meter_id,
+            body.inspected_on,
+            body.inspector.strip(),
+            body.outcome,
+            body.notes,
+        )
+    except FeedbackConflictError as exc:
+        raise APIError(409, "feedback_conflict", str(exc)) from None
+    except ValueError as exc:
+        raise APIError(422, "validation_error", str(exc)) from None
+
+    response.status_code = 201 if created else 200
+    return FeedbackOut(**feedback)
