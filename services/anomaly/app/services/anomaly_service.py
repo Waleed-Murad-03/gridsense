@@ -6,7 +6,11 @@ from datetime import date, datetime
 from typing import Any
 
 from app.repositories.score_repository import ScoreRepository
-from app.services.exceptions import FeedbackConflictError, MeterNotFoundError
+from app.services.exceptions import (
+    FeedbackConflictError,
+    MeterNotFoundError,
+    ScoreTimestampUnavailableError,
+)
 
 
 class AnomalyService:
@@ -20,8 +24,7 @@ class AnomalyService:
         since: datetime | None,
     ) -> dict[str, Any]:
         items = self._repository.list_scores(feeder_id, top_k, since)
-        version = items[0]["model_version"] if items else "stub-0.1.0"
-        return {"items": items, "model_version": version}
+        return {"items": items, "model_version": self._repository.model_version}
 
     def get_anomaly(self, meter_id: str) -> dict[str, Any]:
         detail = self._repository.get_detail(meter_id)
@@ -38,7 +41,7 @@ class AnomalyService:
         notes: str | None,
     ) -> tuple[dict[str, Any], bool]:
         if not self._repository.has_meter(meter_id):
-            raise ValueError("feedback meter_id is not present in the stub fixtures")
+            raise ValueError("feedback meter_id is not present in score data")
         return self._repository.record_feedback(
             meter_id, inspected_on, inspector, outcome, notes
         )
