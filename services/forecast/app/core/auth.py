@@ -8,13 +8,13 @@ or to their public key), never the routes.
 Token format the Platform squad must issue (until agreed otherwise):
     header   {"alg": "HS256", "typ": "JWT"}
     payload  {"sub": "<username>", "role": "operator|engineer|planner|admin", "exp": <unix seconds>}
-    signed   HMAC-SHA256 with the shared secret FORECAST_JWT_SECRET
+    signed   HMAC-SHA256 with the shared secret JWT_SECRET
     sent as  Authorization: Bearer <token>
 
 Built with Python's standard library only (hmac, hashlib, base64, json): no extra package.
 Only HS256 is accepted ("alg": "none" and every other algorithm are refused).
 
-Make a local test token (from services/forecast, venv active; uses FORECAST_JWT_SECRET):
+Make a local test token (from services/forecast, venv active; uses JWT_SECRET):
     python -m app.core.auth --role operator --minutes 60      (reads .env like uvicorn --env-file)
 """
 import argparse
@@ -142,11 +142,11 @@ def require_roles(*roles: str):
 
 if __name__ == "__main__":
     from app.core.settings import Settings
-    p = argparse.ArgumentParser(description="Print a local test token signed with FORECAST_JWT_SECRET.")
+    p = argparse.ArgumentParser(description="Print a local test token signed with JWT_SECRET.")
     p.add_argument("--role", default="operator", choices=ROLES)
     p.add_argument("--user", default="demo")
     p.add_argument("--minutes", type=float, default=60)
-    p.add_argument("--env-file", default=".env", help="read FORECAST_JWT_SECRET from this file if it exists")
+    p.add_argument("--env-file", default=".env", help="read JWT_SECRET from this file if it exists")
     a = p.parse_args()
     if a.env_file and Path(a.env_file).exists():
         from dotenv import load_dotenv

@@ -19,7 +19,7 @@ FORECAST_ROUTE = "/api/v1/forecast/{feeder_id}"
 @pytest.fixture
 def client():
     """A fresh app per test, so every count starts at zero."""
-    s = Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "test"})
+    s = Settings.from_env({"JWT_SECRET": SECRET, "FORECAST_ENV": "test"})
     if not (s.model_dir / s.model_version / "model.pt").exists():
         pytest.skip("saved models missing: run python src/package_models.py --v1 --full")
     with TestClient(create_app(s)) as c:
@@ -96,7 +96,7 @@ def test_nothing_sensitive_is_shown(client):
 
 
 def test_a_new_app_starts_at_zero_and_shows_when_no_model_is_loaded():
-    s = Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "test",
+    s = Settings.from_env({"JWT_SECRET": SECRET, "FORECAST_ENV": "test",
                            "FORECAST_MODEL_DIR": "no-models-here"})
     with TestClient(create_app(s)) as c:                                               # model fails to load
         text = c.get("/metrics").text

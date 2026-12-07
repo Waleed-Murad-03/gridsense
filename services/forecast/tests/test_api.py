@@ -21,7 +21,7 @@ FORECAST = "/api/v1/forecast/F06"
 
 
 def _settings(**extra):
-    return Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "test", **extra})
+    return Settings.from_env({"JWT_SECRET": SECRET, "FORECAST_ENV": "test", **extra})
 
 
 @pytest.fixture(scope="module")
@@ -219,6 +219,12 @@ def test_ready_fails_clearly_without_the_model():
 def test_production_needs_a_real_secret():
     with pytest.raises(SettingsError):
         Settings.from_env({"FORECAST_ENV": "production"})
+
+
+def test_secret_comes_from_the_shared_jwt_secret_name():
+    assert Settings.from_env({"JWT_SECRET": SECRET, "FORECAST_ENV": "production"}).jwt_secret == SECRET
+    with pytest.raises(SettingsError, match="JWT_SECRET must be set"):           # the old name is not read
+        Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "production"})
 
 
 # ---------- actuals (measured load for the forecast hours) ----------
