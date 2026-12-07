@@ -1,17 +1,19 @@
 import ForecastPage from "./features/forecast/ForecastPage";
 import AnomalyPage from "./features/anomaly/AnomalyPage";
+import KnowledgePage from "./features/knowledge/KnowledgePage";
 
 const modules = [
   { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
   { name: "Anomaly detection", owner: "Sreedevi", folder: "services/anomaly" },
-  { name: "Load forecasting", owner: "Diya", folder: "services/forecast", link: "/forecast" },
-  { name: "Knowledge assistant", owner: "Lorenzo", folder: "services/knowledge" },
+  { name: "Load forecasting", owner: "Diya", folder: "services/forecast", link: "/forecast", action: "Open Forecast Explorer" },
+  { name: "Knowledge assistant", owner: "Lorenzo", folder: "services/knowledge", link: "/knowledge", action: "Open Knowledge Assistant" },
   { name: "Operations agent", owner: "Waleed", folder: "services/agent" },
 ];
 
 function App() {
   // No router yet: the forecast screen lives at /forecast.
   if (window.location.pathname.startsWith("/anomalies")) return <AnomalyPage />;
+  if (window.location.pathname.replace(/\/$/, "") === "/knowledge") return <KnowledgePage />;
   if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
 
   return (
@@ -36,6 +38,7 @@ function App() {
               <p className="mt-1 text-sm text-esy-muted">Owner: {m.owner}</p>
               {m.folder === "services/anomaly" && <a href="/anomalies" className="btn-primary mt-4">Open Anomaly Inbox</a>}
               {m.link && <a href={m.link} className="btn-primary mt-4">Open Forecast Explorer</a>}
+              {m.link && <a href={m.link} className="btn-primary mt-4">{m.action}</a>}
             </div>
           ))}
         </div>
