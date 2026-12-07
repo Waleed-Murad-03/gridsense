@@ -21,7 +21,7 @@ def test_model_info_comes_from_lifespan(client):
     assert response.status_code == 200
     body = response.json()
     assert body["service"] == "agent"
-    assert body["model_version"] is None
+    assert "extract-v2" in body["model_version"]
 
 
 def test_request_id_is_generated(client):
