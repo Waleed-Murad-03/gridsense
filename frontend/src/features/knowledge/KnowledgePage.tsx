@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import CitedAnswer from "./CitedAnswer";
+import Feedback from "./Feedback";
 import { ApiError } from "./http";
-import { streamAnswer, type Answer } from "./stream";
+import { streamAnswer, type Answer, type Delta } from "./stream";
 import DocumentUpload from "./DocumentUpload";
+
+const EMPTY: Delta = { text: "", citations: [] };
+
+function refusalNote(reason: string) {
+  return reason === "unsupported_claim"
+    ? "A draft answer could not be matched to the cited passages, so it was withheld."
+    : "The current documents do not contain an answer to this question.";
+}
 
 export default function KnowledgePage() {
   const [token, setToken] = useState("");
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
-  const [partial, setPartial] = useState("");
+  const [partial, setPartial] = useState<Delta>(EMPTY);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const [error, setError] = useState("");
@@ -20,17 +30,17 @@ export default function KnowledgePage() {
     setBusy(true);
     setError("");
     setAnswer(null);
-    setPartial("");
+    setPartial(EMPTY);
     setSubmitted(question.trim());
     const controller = new AbortController();
     active.current = controller;
     try {
       const result = await streamAnswer(question.trim(), token.trim(), controller.signal,
-        text => setPartial(previous => previous + text));
+        delta => setPartial(previous => ({ text: previous.text + delta.text, citations: delta.citations })));
       setAnswer(result);
     } catch (err) {
       if (controller.signal.aborted) return;
-      setPartial("");
+      setPartial(EMPTY);
       const message = err instanceof Error ? err.message : "Unable to reach the knowledge service.";
       setError(err instanceof ApiError && err.requestId ? message + " Request ID " + err.requestId : message);
     } finally {
@@ -63,18 +73,16 @@ export default function KnowledgePage() {
       </form>
       <div aria-live="polite" aria-busy={busy}>
         {error && <p className="card mt-5 p-5" role="alert">{error}</p>}
-        {(answer || partial) && <article className="card mt-5 space-y-4 p-6">
+        {(answer || partial.text) && <article className="card mt-5 space-y-4 p-6">
           <h2 className="text-xl font-semibold">{submitted}</h2>
-          <div className="whitespace-pre-line">{answer?.answer ?? partial}</div>
-          {answer && answer.citations.length > 0 && <details>
-            <summary className="cursor-pointer font-semibold">Sources ({answer.citations.length})</summary>
-            <ol className="mt-3 space-y-3">{answer.citations.map((source, i) =>
-              <li key={i} className="border-l-2 border-esy-green-light pl-3">
-                <p className="font-medium">[{i+1}] {source.document} · {source.title}</p>
-                <p className="text-sm">v{source.version} · effective {source.effective} · § {source.section} · p. {source.page}</p>
-                <blockquote className="mt-1 text-sm">{source.snippet}</blockquote>
-              </li>)}</ol>
-          </details>}
+          {answer?.refused
+            ? <div role="status" className="border-l-4 border-esy-border pl-4">
+                <p className="font-semibold">{answer.answer}</p>
+                <p className="mt-1 text-sm text-esy-muted">{refusalNote(answer.reason)}</p>
+              </div>
+            : <CitedAnswer key={submitted} token={token.trim()}
+                text={answer?.answer ?? partial.text} citations={answer?.citations ?? partial.citations} />}
+          {answer && <Feedback key={answer.request_id} requestId={answer.request_id} token={token.trim()} />}
         </article>}
       </div>
       <DocumentUpload token={token.trim()} />

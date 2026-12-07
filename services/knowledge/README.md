@@ -48,6 +48,14 @@ Open `http://localhost:8003/docs` to exercise the API. For example, send `{"ques
 
 The console uses the streaming endpoint for every question. To publish a PDF locally, enter an engineer or admin token, choose the file under **Upload a document**, and click **Upload PDF**. The result shows whether the edition is searchable. Run `python -m knowledge.corpus` to refresh the offline Markdown and JSONL review files after an upload. [Edition and upload policy](../../docs/knowledge.md#source-of-truth)
 
+## Stub for consumers
+
+Squads that call this API, such as the agent, can build against [the stub](knowledge/stub.py) before the real service runs. It needs only `JWT_SECRET` in `.env`: no database, Google credentials or index. It serves the same contract, token checks and errors with fixed answers. The module docstring lists which questions it refuses. From `services/knowledge`:
+
+```powershell
+python -m uvicorn knowledge.stub:app --port 8003
+```
+
 ## Verification
 
 From `services/knowledge`, install the test dependencies and run the suite:
@@ -57,6 +65,21 @@ python -m pip install -r requirements-dev.txt
 pytest -v
 ```
 
+A test fails when the API no longer matches [the contract](../../contracts/api/knowledge.yaml). After an intended API change, regenerate the contract and ask every consuming squad to review it in the pull request:
+
+```powershell
+python -c "import json,yaml,pathlib; from knowledge.api import app; pathlib.Path('../../contracts/api/knowledge.yaml').write_text(yaml.safe_dump(json.loads(json.dumps(app.openapi())), sort_keys=False, allow_unicode=True), encoding='utf-8', newline='\n')"
+```
+
 Set `KNOWLEDGE_TEST_DATABASE_URL` to a scratch PostgreSQL database to include the HTTP, publication, rollback and audit tests. They create and remove an isolated schema and substitute deterministic Google responses. The console tests run with `npm test` in `frontend`.
+
+To compare the chunking and retrieval arms on [the labelled questions](../../data/eval/knowledge_questions.jsonl), run the following command with the Google credentials from step 1. It does not need the database.
+
+```powershell
+python -m knowledge.evaluate                # all arms: section:hybrid clause:hybrid section:dense
+python -m knowledge.evaluate --limit 5      # quick smoke run
+```
+
+The report is written to [reports/](reports/). [What it measures](../../docs/knowledge.md#provenance-and-evaluation)
 
 `/health` reports process liveness. `/ready` checks the published index, configuration, database tables, Google credentials and Gemini model access. Ranking permissions and quota are exercised on a real question. `/metrics` exposes Prometheus counters and latency. `/model-info` reports the current index and configured model versions.

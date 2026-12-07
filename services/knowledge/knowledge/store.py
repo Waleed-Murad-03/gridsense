@@ -54,6 +54,20 @@ def audit(conn, actor, action, version, request_id, detail):
                  (actor, action, version, request_id, Jsonb(detail)))
 
 
+def save_feedback(settings, actor, request_id, helpful, comment):
+    """Upsert the actor's rating of their own answer. None if no such answer was given to this actor."""
+    with database(settings) as conn:
+        answer = conn.execute("SELECT object FROM audit_log WHERE action='knowledge.ask' AND request_id=%s AND actor=%s "
+                              "ORDER BY id DESC LIMIT 1", (request_id, actor)).fetchone()
+        if not answer:
+            return None
+        return conn.execute(
+            """INSERT INTO knowledge_feedback(request_id, actor, helpful, comment, index_version) VALUES (%s,%s,%s,%s,%s)
+               ON CONFLICT (request_id, actor) DO UPDATE SET helpful=excluded.helpful, comment=excluded.comment,
+               updated_at=now() RETURNING request_id, helpful, comment, updated_at""",
+            (request_id, actor, helpful, comment, answer["object"])).fetchone()
+
+
 class FileConflict(ValueError):
     pass
 

@@ -1,22 +1,23 @@
+import hashlib
 import json
 import logging
 import re
 import time
 import uuid
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import store
-from .answers import Answer, Question, QuestionText, ask
+from .answers import Answer, Question, QuestionText, ask, compose
 from .config import PIPELINE, PROMPT, Settings
 from .corpus import Doc
 from .providers import Google, Unavailable
@@ -169,34 +170,92 @@ def metrics():
 
 
 AskActor = Annotated[str, Depends(roles("operator", "engineer"))]
+SourceActor = Annotated[str, Depends(roles("operator", "engineer", "admin"))]
 DocumentActor = Annotated[str, Depends(roles("engineer", "admin"))]
-
-
-def answer_question(request, question, actor):
-    result = ask(request.app.state.settings, request.app.state.provider, question, actor, request.state.request_id)
-    outcomes.labels(result.reason).inc()
-    return result
 
 
 @app.post("/api/v1/ask", response_model=Answer, description="Cited answer or refusal. Roles: operator, engineer.")
 def post_ask(body: Question, request: Request, actor: AskActor):
-    return answer_question(request, body, actor)
+    result = ask(request.app.state.settings, request.app.state.provider, body, actor, request.state.request_id)
+    outcomes.labels(result.reason).inc()
+    return result
+
+
+def sse(event, data):
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @app.get("/api/v1/ask/stream", response_class=StreamingResponse,
          responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
-         description="Roles: operator, engineer. After validation, emit delta events with text, then an answer event with the complete Answer. Failures use HTTP JSON errors before streaming.")
+         description="Roles: operator, engineer. Retrieval failures are HTTP JSON errors. Then: one `delta` event per "
+                     "verified sentence ({text, citations so far}); a final `answer` event with the complete Answer, "
+                     "which replaces the deltas (a refusal withdraws them); or an `error` event with the error "
+                     "envelope if generation fails mid-stream.")
 def stream(question: Annotated[QuestionText, Query()], request: Request, actor: AskActor):
-    result = answer_question(request, Question(question=question), actor)
+    rid = request.state.request_id
+    events = compose(request.app.state.settings, request.app.state.provider, Question(question=question), actor, rid)
 
-    def events():
-        for i, paragraph in enumerate(result.answer.split("\n\n")):
-            data = json.dumps({"text": ("\n\n" if i else "") + paragraph})
-            yield f"event: delta\ndata: {data}\n\n"
-        yield f"event: answer\ndata: {result.model_dump_json()}\n\n"
+    def body():
+        try:
+            for i, (kind, value, citations) in enumerate(events):
+                cited = [c.model_dump(mode="json") for c in citations]
+                if kind == "sentence":
+                    yield sse("delta", {"text": (" " if i else "") + value, "citations": cited})
+                else:
+                    outcomes.labels(value.reason).inc()
+                    yield sse("answer", value.model_dump(mode="json"))
+        except Unavailable as exc:
+            yield sse("error", Error(code="not_ready", message=str(exc), request_id=rid).model_dump())
+        except Exception:
+            log.exception("knowledge stream failed request_id=%s", rid)
+            yield sse("error", Error(code="internal_error", message="Unexpected knowledge service error.",
+                                     request_id=rid).model_dump())
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    return StreamingResponse(body(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+class FeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    helpful: bool
+    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+
+class Feedback(BaseModel):
+    request_id: str
+    helpful: bool
+    comment: str | None
+    updated_at: datetime
+
+
+@app.put("/api/v1/ask/{request_id}/feedback", response_model=Feedback, responses={404: {"model": Error}},
+         description="Rate your own answer, identified by the Answer's request_id. One rating per person per answer: "
+                     "sending again replaces it, so retries are safe. Roles: operator, engineer.")
+def feedback(request_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9._:-]{1,64}$")], body: FeedbackIn,
+             request: Request, actor: AskActor):
+    saved = store.save_feedback(request.app.state.settings, actor, request_id, body.helpful, body.comment or None)
+    if not saved:
+        raise ApiError(404, "not_found", "No answer with this request ID was given to you.")
+    return Feedback(**{**saved, "updated_at": saved["updated_at"].astimezone(timezone.utc)})
+
+
+@app.get("/api/v1/documents/{doc_id}/{version}/file", response_class=Response,
+         responses={200: {"content": {"application/pdf": {}}}, 404: {"model": Error}},
+         description="The indexed PDF of one edition, to open a citation at its page. Roles: operator, engineer, admin.")
+def document_file(doc_id: str, version: str, request: Request, actor: SourceActor):
+    with store.database(request.app.state.settings) as conn:
+        index = store.catalog(conn)
+    doc = next((d for d in store.editions(index) if (d.doc_id, d.version) == (doc_id, version)), None)
+    if not doc:
+        raise ApiError(404, "not_found", f"No indexed edition {doc_id} v{version}.")
+    try:
+        raw = (store.RAW / doc.filename).read_bytes()
+    except OSError:
+        raise ApiError(404, "not_found", f"The PDF of {doc_id} v{version} is missing from the repository.") from None
+    if hashlib.sha256(raw).hexdigest() != doc.sha256:
+        raise Unavailable(f"The PDF of {doc_id} v{version} changed after indexing. Re-run ingestion.")
+    return Response(raw, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{doc.filename}"', "Cache-Control": "no-store"})
 
 
 @app.get("/api/v1/documents", response_model=DocList, description="Indexed repository editions. Roles: engineer, admin.")

@@ -213,9 +213,11 @@ paths:
   /api/v1/ask/stream:
     get:
       summary: Stream
-      description: 'Roles: operator, engineer. After validation, emit delta events
-        with text, then an answer event with the complete Answer. Failures use HTTP
-        JSON errors before streaming.'
+      description: 'Roles: operator, engineer. Retrieval failures are HTTP JSON errors.
+        Then: one `delta` event per verified sentence ({text, citations so far});
+        a final `answer` event with the complete Answer, which replaces the deltas
+        (a refusal withdraws them); or an `error` event with the error envelope if
+        generation fails mid-stream.'
       operationId: stream_api_v1_ask_stream_get
       security:
       - bearer: []
@@ -265,6 +267,134 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Service Unavailable
+  /api/v1/ask/{request_id}/feedback:
+    put:
+      summary: Feedback
+      description: 'Rate your own answer, identified by the Answer''s request_id.
+        One rating per person per answer: sending again replaces it, so retries are
+        safe. Roles: operator, engineer.'
+      operationId: feedback_api_v1_ask__request_id__feedback_put
+      security:
+      - bearer: []
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,64}$
+          title: Request Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Service Unavailable
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+  /api/v1/documents/{doc_id}/{version}/file:
+    get:
+      summary: Document File
+      description: 'The indexed PDF of one edition, to open a citation at its page.
+        Roles: operator, engineer, admin.'
+      operationId: document_file_api_v1_documents__doc_id___version__file_get
+      security:
+      - bearer: []
+      parameters:
+      - name: doc_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Doc Id
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Version
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/pdf: {}
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Service Unavailable
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
   /api/v1/documents:
     get:
       summary: Documents
@@ -456,6 +586,10 @@ components:
         index_version:
           type: string
           title: Index Version
+        request_id:
+          type: string
+          title: Request Id
+          description: Identifies this answer in the audit log and for feedback.
       type: object
       required:
       - answer
@@ -463,6 +597,7 @@ components:
       - reason
       - citations
       - index_version
+      - request_id
       title: Answer
     Body_upload_document_api_v1_documents_upload_post:
       properties:
@@ -501,6 +636,12 @@ components:
         snippet:
           type: string
           title: Snippet
+          description: Quote from the passage that supports the first sentence citing
+            it.
+        text:
+          type: string
+          title: Text
+          description: The full cited passage.
         chunk_id:
           type: string
           title: Chunk Id
@@ -514,6 +655,7 @@ components:
       - page
       - score
       - snippet
+      - text
       - chunk_id
       title: Citation
     Doc:
@@ -609,6 +751,46 @@ components:
       - message
       - request_id
       title: Error
+    Feedback:
+      properties:
+        request_id:
+          type: string
+          title: Request Id
+        helpful:
+          type: boolean
+          title: Helpful
+        comment:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Comment
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - request_id
+      - helpful
+      - comment
+      - updated_at
+      title: Feedback
+    FeedbackIn:
+      properties:
+        helpful:
+          type: boolean
+          title: Helpful
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Comment
+      additionalProperties: false
+      type: object
+      required:
+      - helpful
+      title: FeedbackIn
     Filters:
       properties:
         document:
