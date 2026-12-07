@@ -14,3 +14,8 @@ DATA_DIR = Path(
 )
 
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+
+# Where the other services live. Default: the stubs on port 8090.
+FORECAST_URL = os.getenv("FORECAST_URL", "http://127.0.0.1:8090")
+ANOMALY_URL = os.getenv("ANOMALY_URL", "http://127.0.0.1:8090")
+KNOWLEDGE_URL = os.getenv("KNOWLEDGE_URL", "http://127.0.0.1:8090")
