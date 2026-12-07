@@ -19,12 +19,20 @@ def health() -> StatusOut:
     responses={503: {"description": "not ready", "model": ErrorOut}},
 )
 def ready(request: Request) -> StatusOut:
+    missing = []
     if getattr(request.app.state, "score_repository", None) is None:
-        message = getattr(request.app.state, "score_load_error", None)
+        missing.append(getattr(request.app.state, "score_load_error", None))
+    if getattr(request.app.state, "feedback_repository", None) is None:
+        missing.append(getattr(request.app.state, "feedback_load_error", None))
+    missing = [message for message in missing if message]
+    if (
+        getattr(request.app.state, "score_repository", None) is None
+        or getattr(request.app.state, "feedback_repository", None) is None
+    ):
         raise APIError(
             503,
             "not_ready",
-            message or "score repository is unavailable",
+            "; ".join(missing) or "a required repository is unavailable",
         )
     return StatusOut(status="ready")
 

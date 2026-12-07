@@ -4,6 +4,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.repositories.feedback_repository import SQLiteFeedbackRepository
 from app.repositories.score_repository import StubScoreRepository
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -60,10 +61,17 @@ def _assert_schema_matches(contract_schema, app_schema, contract, openapi):
         )
 
 
-def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields():
+def test_anomaly_openapi_preserves_contract_paths_methods_statuses_and_fields(
+    tmp_path,
+):
     contract = yaml.safe_load(CONTRACT_PATH.read_text(encoding="utf-8"))
     with TestClient(
-        create_app(score_repository=StubScoreRepository())
+        create_app(
+            score_repository=StubScoreRepository(),
+            feedback_repository=SQLiteFeedbackRepository(
+                tmp_path / "feedback.sqlite3"
+            ),
+        )
     ) as client:
         openapi = client.get("/openapi.json").json()
 

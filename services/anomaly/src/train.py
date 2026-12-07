@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
@@ -50,12 +51,18 @@ from models import (
 )
 
 
-def score_meters(features: pd.DataFrame, models: Mapping[str, object]) -> pd.DataFrame:
+def score_meters(
+    features: pd.DataFrame,
+    models: Mapping[str, object],
+    scored_at: datetime,
+) -> pd.DataFrame:
     """Return all meter scores in the required CSV schema.
 
     ``models`` must contain the fitted unsupervised scores, full-label
     supervised scores, selected blend weight, MLflow run ID, and model version.
     """
+    if scored_at.tzinfo is None or scored_at.utcoffset() is None:
+        raise ValueError("scored_at must be timezone-aware")
     if "meter_id" not in features or features["meter_id"].astype(str).duplicated().any():
         raise ValueError("features must contain one row per meter_id")
     unsupervised = models.get("unsupervised_scores")
@@ -82,9 +89,18 @@ def score_meters(features: pd.DataFrame, models: Mapping[str, object]) -> pd.Dat
     result["reasons"] = result["reasons"].fillna("")
     result["run_id"] = run_id
     result["model_version"] = model_version
+    result["scored_at"] = scored_at.astimezone(timezone.utc).isoformat()
     result["rank"] = result["rank"].astype(int)
     return result[
-        ["meter_id", "run_id", "score", "rank", "reasons", "model_version"]
+        [
+            "meter_id",
+            "run_id",
+            "score",
+            "rank",
+            "reasons",
+            "model_version",
+            "scored_at",
+        ]
     ]
 
 
@@ -410,7 +426,9 @@ def main() -> None:
             "run_id": model_run_id,
             "model_version": MODEL_VERSION,
         }
-        final_scores = score_meters(features, score_data)
+        final_scores = score_meters(
+            features, score_data, scored_at=datetime.now(timezone.utc)
+        )
         inspection_candidates = select_inspection_candidates(final_scores)
         flags = features[
             ["meter_id", "category", "no_consumption", "zero_share", "silent_days"]

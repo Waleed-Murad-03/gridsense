@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.core.auth import User, current_user
 from app.core.settings import Settings
 from app.main import create_app
+from app.repositories.feedback_repository import SQLiteFeedbackRepository
 from app.repositories.score_repository import (
     CsvScoreRepository,
     ScoreRepositoryLoadError,
@@ -122,6 +123,42 @@ def test_csv_repository_rejects_since_without_score_timestamps(tmp_path):
         )
 
 
+def test_csv_repository_filters_by_since_and_returns_scored_at(tmp_path):
+    scores_path, meters_path, flags_path = write_inputs(
+        tmp_path,
+        score_rows=[
+            {
+                "meter_id": "M000002",
+                "run_id": "run-1",
+                "score": 0.7,
+                "rank": 2,
+                "reasons": "peer_z:+5.4σ",
+                "model_version": "0.1.0",
+                "scored_at": "2024-08-31T12:00:00Z",
+            },
+            {
+                "meter_id": "M000001",
+                "run_id": "run-1",
+                "score": 0.9,
+                "rank": 1,
+                "reasons": "zero_share:+10.0σ",
+                "model_version": "0.1.0",
+                "scored_at": "2024-08-31T19:00:00Z",
+            },
+        ],
+    )
+    repository = CsvScoreRepository(scores_path, meters_path, flags_path)
+
+    results = repository.list_scores(
+        None, 10, datetime.fromisoformat("2024-09-01T00:00:00+05:30")
+    )
+
+    assert [row["meter_id"] for row in results] == ["M000001"]
+    assert results[0]["scored_at"] == datetime(
+        2024, 8, 31, 19, tzinfo=timezone.utc
+    )
+
+
 def test_csv_repository_rejects_missing_score_file(tmp_path):
     _, meters_path, flags_path = write_inputs(tmp_path)
     with pytest.raises(ScoreRepositoryLoadError, match="score CSV was not found"):
@@ -196,7 +233,12 @@ def test_csv_repository_rejects_invalid_or_missing_scores(tmp_path, invalid_scor
 def test_api_serves_csv_data_and_omits_unavailable_history(tmp_path):
     scores_path, meters_path, flags_path = write_inputs(tmp_path)
     repository = CsvScoreRepository(scores_path, meters_path, flags_path)
-    app = create_app(score_repository=repository)
+    app = create_app(
+        score_repository=repository,
+        feedback_repository=SQLiteFeedbackRepository(
+            tmp_path / "feedback.sqlite3"
+        ),
+    )
     app.dependency_overrides[current_user] = lambda: User(
         username="csv-test-operator", role="operator"
     )
@@ -227,6 +269,52 @@ def test_api_serves_csv_data_and_omits_unavailable_history(tmp_path):
     assert since.headers["X-Request-ID"] == since.json()["request_id"]
 
 
+def test_api_filters_scores_since_and_returns_scored_at(tmp_path):
+    scores_path, meters_path, flags_path = write_inputs(
+        tmp_path,
+        score_rows=[
+            {
+                "meter_id": "M000002",
+                "run_id": "run-1",
+                "score": 0.7,
+                "rank": 2,
+                "reasons": "peer_z:+5.4σ",
+                "model_version": "0.1.0",
+                "scored_at": "2024-08-31T12:00:00Z",
+            },
+            {
+                "meter_id": "M000001",
+                "run_id": "run-1",
+                "score": 0.9,
+                "rank": 1,
+                "reasons": "zero_share:+10.0σ",
+                "model_version": "0.1.0",
+                "scored_at": "2024-08-31T19:00:00Z",
+            },
+        ],
+    )
+    app = create_app(
+        score_repository=CsvScoreRepository(scores_path, meters_path, flags_path),
+        feedback_repository=SQLiteFeedbackRepository(
+            tmp_path / "feedback.sqlite3"
+        ),
+    )
+    app.dependency_overrides[current_user] = lambda: User(
+        username="csv-test-operator", role="operator"
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/anomalies",
+            params={"since": "2024-09-01T00:00:00+05:30"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [item["meter_id"] for item in payload["items"]] == ["M000001"]
+    assert payload["items"][0]["scored_at"] == "2024-08-31T19:00:00Z"
+
+
 def test_default_app_loads_csv_once_at_startup(tmp_path):
     scores_path, meters_path, flags_path = write_inputs(tmp_path)
     settings = Settings.from_env(
@@ -234,6 +322,7 @@ def test_default_app_loads_csv_once_at_startup(tmp_path):
             "ANOMALY_SCORE_CSV": str(scores_path),
             "ANOMALY_METER_METADATA_CSV": str(meters_path),
             "ANOMALY_FLAGS_CSV": str(flags_path),
+            "ANOMALY_FEEDBACK_DB": str(tmp_path / "feedback.sqlite3"),
         }
     )
     app = create_app(settings=settings)
@@ -262,6 +351,7 @@ def test_startup_data_error_uses_shared_error_envelope(tmp_path):
             "ANOMALY_SCORE_CSV": str(tmp_path / "missing-scores.csv"),
             "ANOMALY_METER_METADATA_CSV": str(meters_path),
             "ANOMALY_FLAGS_CSV": str(flags_path),
+            "ANOMALY_FEEDBACK_DB": str(tmp_path / "feedback.sqlite3"),
         }
     )
     app = create_app(settings=settings)

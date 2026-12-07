@@ -3,11 +3,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
-from app.api.deps import get_anomaly_service, get_history_repository, get_score_repository
+from app.api.deps import (
+    get_anomaly_service,
+    get_feedback_service,
+    get_history_repository,
+    get_score_repository,
+)
 from app.core.auth import User, require_roles
 from app.core.errors import APIError
-from app.repositories.history_repository import MeterHistoryRepository
-from app.repositories.score_repository import ScoreRepository
 from app.schemas.anomaly import (
     AnomalyDetailOut,
     AnomalyListOut,
@@ -18,10 +21,14 @@ from app.schemas.anomaly import (
 )
 from app.services.anomaly_service import (
     AnomalyService,
-    FeedbackConflictError,
     MeterNotFoundError,
     ScoreTimestampUnavailableError,
 )
+from app.services.exceptions import FeedbackConflictError
+from app.services.feedback_service import FeedbackService
+from app.repositories.feedback_repository import FeedbackRepositoryError
+from app.repositories.history_repository import MeterHistoryRepository
+from app.repositories.score_repository import ScoreRepository
 
 router = APIRouter(prefix="/anomalies", tags=["anomalies"])
 operator_required = require_roles("operator")
@@ -163,7 +170,7 @@ def record_feedback(
     body: FeedbackIn,
     response: Response,
     user: Annotated[User, Depends(operator_required)],
-    service: Annotated[AnomalyService, Depends(get_anomaly_service)],
+    service: Annotated[FeedbackService, Depends(get_feedback_service)],
 ) -> FeedbackOut:
     if (
         body.outcome is None
@@ -183,9 +190,12 @@ def record_feedback(
             body.inspector.strip(),
             body.outcome,
             body.notes,
+            user.username,
         )
     except FeedbackConflictError as exc:
         raise APIError(409, "feedback_conflict", str(exc)) from None
+    except FeedbackRepositoryError as exc:
+        raise APIError(503, "feedback_storage_unavailable", str(exc)) from None
     except ValueError as exc:
         raise APIError(422, "validation_error", str(exc)) from None
 

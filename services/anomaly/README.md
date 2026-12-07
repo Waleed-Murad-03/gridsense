@@ -91,16 +91,23 @@ The current score file contains 600 globally ranked meters from one pipeline
 run. Its `reasons` strings are converted to feature-name lists, while
 `feeder_id`, `category`, and `sanctioned_kw` come from `data/raw/meters.csv`.
 Available `no_consumption`, `zero_share`, and `silent_days` values come from
-`no_consumption_flags.csv`. The score file currently has no `scored_at`
-column, so the `since` filter returns 422 until a timestamp is emitted by the
-pipeline. It also does not contain a full feature table or 90-day history;
-those optional detail fields are omitted rather than populated with fixture
-or synthetic values.
+`no_consumption_flags.csv`. The scoring pipeline writes a UTC `scored_at`
+timestamp for each score batch. The current score file was backfilled from its
+recorded UTC output-write time, corroborated by the associated MLflow run. The
+inbox's “Scored since” date is interpreted from midnight IST. The Selected Meter chart uses the
+separate historical readings endpoint described below.
 
-Feedback remains in memory and is cleared when the process restarts. The
-list/detail/feedback routers depend on `ScoreRepository`, not on the CSV
-implementation; a PostgreSQL repository can replace it without changing the
-service or route schemas. `StubScoreRepository` remains injectable with
+Feedback is persisted locally in SQLite at
+`services/anomaly/.local/inspection_feedback.sqlite3` by default (override with
+`ANOMALY_FEEDBACK_DB`). The retry key is `(meter_id, inspected_on, inspector)`;
+an identical retry returns the original inspection ID, while a different
+outcome or note conflicts. The local database is ignored by Git. This is
+development persistence, not a multi-instance production store; production
+deployment needs shared durable storage or a database adapter.
+
+The list/detail/feedback routers depend on repository interfaces, not on the
+CSV implementation; a PostgreSQL repository can replace them without changing
+the route schemas. `StubScoreRepository` remains injectable with
 `create_app(score_repository=...)` for isolated tests. See
 [`docs/contract-deviations.md`](docs/contract-deviations.md) for the optional
 schema extensions and additional retry/not-found responses.
@@ -151,3 +158,34 @@ root. The CLI also accepts `--readings`, `--meters`, `--outages`, and
 the API. The API indexes it once at startup. Missing or invalid history gives
 HTTP 503 on the history endpoint. Unknown meters return 404 and invalid date
 ranges return 422.
+
+## Inspection-label training dataset
+
+Generate a reviewable supervised-label dataset from both persisted API
+feedback and the legacy `data/processed/anomaly/prep/inspection_labels.csv`.
+The export is read-only and does not fit or retrain any model:
+
+```powershell
+py -m app.services.training_dataset_service
+```
+
+By default, the command writes a CSV and a JSON report/metadata pair under
+`data/processed/anomaly/training/`. Override the SQLite and legacy CSV inputs
+with `ANOMALY_FEEDBACK_DB` and `ANOMALY_LEGACY_INSPECTIONS_CSV`; pass
+`--output-dir <path>` to change the output directory. The CSV preserves each
+inspection ID and its source. `confirmed` maps to label `1`; `false_positive`
+and `no_issue` map to `0`. `access_denied` remains in the source store but is
+excluded from training, and uninspected meters are never emitted as negatives.
+Exact duplicate inspection records are collapsed; conflicting duplicate keys
+are excluded and counted in the report. Legacy data is read without modifying
+it, and its unavailable creation/update timestamps remain empty.
+
+The feature-alignment helper accepts explicit historical feature snapshots and
+selects the latest snapshot strictly before each inspection date. It rejects
+duplicate meter/day snapshots and excludes labels without an eligible
+pre-inspection snapshot; it must not be given today's features as a substitute.
+The current pipeline does not persist historical feature snapshots, so this
+step cannot yet produce model-ready feature/label rows from the current score
+CSV alone. Also, the existing supervised trainer expects one label per meter;
+repeated inspections require an explicit temporal aggregation and evaluation
+policy before those aligned rows can be passed to that trainer.

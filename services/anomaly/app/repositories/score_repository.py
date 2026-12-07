@@ -4,18 +4,13 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
-from threading import Lock
 from typing import Any, Protocol
-from uuid import uuid4
 
 import pandas as pd
 
-from app.services.exceptions import (
-    FeedbackConflictError,
-    ScoreTimestampUnavailableError,
-)
+from app.services.exceptions import ScoreTimestampUnavailableError
 from app.stub.fixtures import MODEL_VERSION, SCORE_BY_METER, get_score_records
 
 LOGGER = logging.getLogger(__name__)
@@ -43,23 +38,11 @@ class ScoreRepository(Protocol):
 
     def has_meter(self, meter_id: str) -> bool: ...
 
-    def record_feedback(
-        self,
-        meter_id: str,
-        inspected_on: date,
-        inspector: str,
-        outcome: str,
-        notes: str | None,
-    ) -> tuple[dict[str, Any], bool]: ...
-
-
 class StubScoreRepository:
     """Serve fixed scores and keep feedback in memory for this process only."""
 
     def __init__(self) -> None:
         self._scores = get_score_records()
-        self._feedback: dict[tuple[str, date, str], dict[str, Any]] = {}
-        self._lock = Lock()
 
     @property
     def model_version(self) -> str:
@@ -94,43 +77,6 @@ class StubScoreRepository:
     def has_meter(self, meter_id: str) -> bool:
         return meter_id in SCORE_BY_METER
 
-    def record_feedback(
-        self,
-        meter_id: str,
-        inspected_on: date,
-        inspector: str,
-        outcome: str,
-        notes: str | None,
-    ) -> tuple[dict[str, Any], bool]:
-        key = (meter_id, inspected_on, inspector)
-        with self._lock:
-            existing = self._feedback.get(key)
-            if existing is not None:
-                if existing["outcome"] != outcome:
-                    raise FeedbackConflictError(
-                        "this inspection key already has a different outcome"
-                    )
-                retry = dict(existing)
-                retry["created"] = False
-                return retry, False
-
-            label_id = str(uuid4())
-            created = {
-                "inspection_id": label_id,
-                "label_id": label_id,
-                "status": "recorded",
-                "created": True,
-                "used_for_training": outcome != "access_denied",
-                "meter_id": meter_id,
-                "inspected_on": inspected_on,
-                "inspector": inspector,
-                "outcome": outcome,
-                "notes": notes,
-                "model_version": MODEL_VERSION,
-            }
-            self._feedback[key] = created
-            return dict(created), True
-
 
 class CsvScoreRepository:
     """Load validated pipeline scores and related meter data once at startup."""
@@ -159,8 +105,6 @@ class CsvScoreRepository:
             if flags_csv_path is not None
             else self._score_csv_path.parent / "no_consumption_flags.csv"
         )
-        self._feedback: dict[tuple[str, date, str], dict[str, Any]] = {}
-        self._lock = Lock()
 
         scores = self._read_csv(self._score_csv_path, "score")
         meters = self._read_csv(self._meter_csv_path, "meter metadata")
@@ -249,43 +193,6 @@ class CsvScoreRepository:
 
     def has_meter(self, meter_id: str) -> bool:
         return meter_id in self._by_meter
-
-    def record_feedback(
-        self,
-        meter_id: str,
-        inspected_on: date,
-        inspector: str,
-        outcome: str,
-        notes: str | None,
-    ) -> tuple[dict[str, Any], bool]:
-        key = (meter_id, inspected_on, inspector)
-        with self._lock:
-            existing = self._feedback.get(key)
-            if existing is not None:
-                if existing["outcome"] != outcome:
-                    raise FeedbackConflictError(
-                        "this inspection key already has a different outcome"
-                    )
-                retry = dict(existing)
-                retry["created"] = False
-                return retry, False
-
-            label_id = str(uuid4())
-            created = {
-                "inspection_id": label_id,
-                "label_id": label_id,
-                "status": "recorded",
-                "created": True,
-                "used_for_training": outcome != "access_denied",
-                "meter_id": meter_id,
-                "inspected_on": inspected_on,
-                "inspector": inspector,
-                "outcome": outcome,
-                "notes": notes,
-                "model_version": self.model_version,
-            }
-            self._feedback[key] = created
-            return dict(created), True
 
     @staticmethod
     def _read_csv(path: Path, label: str) -> pd.DataFrame:

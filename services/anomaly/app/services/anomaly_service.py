@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 
 from app.repositories.score_repository import ScoreRepository
-from app.services.exceptions import (
-    FeedbackConflictError,
-    MeterNotFoundError,
-    ScoreTimestampUnavailableError,
-)
+from app.services.exceptions import MeterNotFoundError, ScoreTimestampUnavailableError
 
 
 class AnomalyService:
@@ -32,19 +28,4 @@ class AnomalyService:
             raise MeterNotFoundError(meter_id)
         return detail
 
-    def record_feedback(
-        self,
-        meter_id: str,
-        inspected_on: date,
-        inspector: str,
-        outcome: str,
-        notes: str | None,
-    ) -> tuple[dict[str, Any], bool]:
-        if not self._repository.has_meter(meter_id):
-            raise ValueError("feedback meter_id is not present in score data")
-        return self._repository.record_feedback(
-            meter_id, inspected_on, inspector, outcome, notes
-        )
-
-
-__all__ = ["AnomalyService", "FeedbackConflictError", "MeterNotFoundError"]
+__all__ = ["AnomalyService", "MeterNotFoundError"]
