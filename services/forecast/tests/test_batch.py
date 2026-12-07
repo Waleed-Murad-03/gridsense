@@ -16,11 +16,11 @@ from predict import predict_next_24h
 
 AS_OF = pd.Timestamp("2024-09-29T18:30:00Z")          # 30 Sep 2024, 00:00 India time
 FEEDERS = [f"F{i:02d}" for i in range(1, 13)]
-SETTINGS = Settings.from_env({"FORECAST_JWT_SECRET": "pytest-only-secret-0123456789", "FORECAST_ENV": "test"})
+SETTINGS = Settings.from_env({"JWT_SECRET": "pytest-only-secret-0123456789", "FORECAST_ENV": "test"})
 
 
 def _load(version):
-    s = Settings.from_env({"FORECAST_JWT_SECRET": "pytest-only-secret-0123456789", "FORECAST_ENV": "test",
+    s = Settings.from_env({"JWT_SECRET": "pytest-only-secret-0123456789", "FORECAST_ENV": "test",
                            "FORECAST_MODEL_VERSION": version})
     if not (s.model_dir / version / "model.pt").exists():
         pytest.skip("saved models missing: run python src/package_models.py --v1 --full")

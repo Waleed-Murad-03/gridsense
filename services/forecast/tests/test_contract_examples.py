@@ -24,7 +24,7 @@ ROUTES = [p for p in yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["paths
 
 @pytest.fixture(scope="module")
 def client():
-    s = Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "test"})
+    s = Settings.from_env({"JWT_SECRET": SECRET, "FORECAST_ENV": "test"})
     if not (s.model_dir / s.model_version / "model.pt").exists():
         pytest.skip("saved models missing: run python src/package_models.py --v1 --full")
     with TestClient(create_app(s)) as c:

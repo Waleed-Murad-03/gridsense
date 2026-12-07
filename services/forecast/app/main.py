@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     app.state.load_errors = {}
     if settings.uses_dev_secret:
-        log.warning("using the development JWT secret: local use only (set FORECAST_JWT_SECRET)")
+        log.warning("using the development JWT secret: local use only (set JWT_SECRET)")
     _load(app, "forecaster", lambda: ForecastService.load(settings))
     _load(app, "repository", lambda: ProcessedFileRepository(settings.data_dir))
     app.state.as_of = None

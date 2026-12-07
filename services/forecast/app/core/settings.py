@@ -7,7 +7,7 @@
 | FORECAST_SCORED_MODEL_VERSION  | lstm-v1       (the model behind all reported accuracy) |
 | FORECAST_DATA_DIR              | data/processed/forecast                      |
 | FORECAST_AS_OF                 | empty = the last midnight (India time) that has 24 h of weather |
-| FORECAST_JWT_SECRET            | a development-only secret (refused unless FORECAST_ENV=local) |
+| JWT_SECRET  (shared team name) | a development-only secret (refused unless FORECAST_ENV=local) |
 | FORECAST_ENV                   | local                                        |
 """
 import os
@@ -42,13 +42,13 @@ class Settings:
             scored_model_version=env.get("FORECAST_SCORED_MODEL_VERSION") or "lstm-v1",
             data_dir=Path(env.get("FORECAST_DATA_DIR") or REPO_DIR / "data" / "processed" / "forecast"),
             as_of=env.get("FORECAST_AS_OF") or None,
-            jwt_secret=env.get("FORECAST_JWT_SECRET") or DEV_JWT_SECRET,
+            jwt_secret=env.get("JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("FORECAST_ENV") or "local",
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
-            raise SettingsError("FORECAST_JWT_SECRET must be set when FORECAST_ENV is not 'local'")
+            raise SettingsError("JWT_SECRET must be set when FORECAST_ENV is not 'local'")
         if len(settings.jwt_secret) < 16:
-            raise SettingsError("FORECAST_JWT_SECRET must be at least 16 characters")
+            raise SettingsError("JWT_SECRET must be at least 16 characters")
         return settings
 
     @property
