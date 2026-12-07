@@ -1,0 +1,92 @@
+[
+  {
+    "doc_id": "GUIDE-01",
+    "title": "Distribution Transformer Maintenance Guide",
+    "version": "1.0",
+    "effective": "2023-01-01",
+    "status": "Current",
+    "filename": "GUIDE-01_distribution_transformer_maintenance.pdf",
+    "sha256": "5dd2acab1ee9f2195aa97912fada268731e013e30126c0843da13932357acc46",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-01",
+    "title": "Outage Complaint Handling",
+    "version": "1.0",
+    "effective": "2024-01-01",
+    "status": "Current",
+    "filename": "SOP-01_outage_complaint_handling_v1.0.pdf",
+    "sha256": "972789c4babc4c63ef44eb08b86259197e5e152589188f354b9a25688408b5da",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-02",
+    "title": "Feeder Trip Response",
+    "version": "1.0",
+    "effective": "2023-01-01",
+    "status": "SUPERSEDED on 2024-06-01 by version 2.0",
+    "filename": "SOP-02_feeder_trip_response_v1.0_SUPERSEDED.pdf",
+    "sha256": "3c7be97cbfe2e51a9966bace8435ea1de860f7ab1271249a385b723bfc1fa11a",
+    "active": false
+  },
+  {
+    "doc_id": "SOP-02",
+    "title": "Feeder Trip Response",
+    "version": "2.0",
+    "effective": "2024-06-01",
+    "status": "Current (replaces version 1.0)",
+    "filename": "SOP-02_feeder_trip_response_v2.0.pdf",
+    "sha256": "d1e5b5228ce75b9fb7306ae67d24de4f5a3e9c6bf9864007af889dd82c930c4e",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-03",
+    "title": "Safety Hazard Response",
+    "version": "1.1",
+    "effective": "2024-02-01",
+    "status": "Current",
+    "filename": "SOP-03_safety_hazard_response_v1.1.pdf",
+    "sha256": "86ee65035953c8744ec1f9a09fdbcfff1169caa1534295cf3faf78e7c85e2697",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-04",
+    "title": "Meter Inspection and Suspected Tampering",
+    "version": "1.0",
+    "effective": "2024-03-01",
+    "status": "Current",
+    "filename": "SOP-04_meter_inspection_and_tampering_v1.0.pdf",
+    "sha256": "798ea11b0bd0d26259bca33d526bf0c1492e30ab1b7368b0f97d089b9796ec00",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-05",
+    "title": "Transformer Overload and Load Management",
+    "version": "1.0",
+    "effective": "2023-06-01",
+    "status": "Current",
+    "filename": "SOP-05_transformer_overload_and_load_management_v1.0.pdf",
+    "sha256": "dc582c1e271bf9f4e2e37d5aec39c27eaea9d8ace1408345ec37dd25f97d0aa8",
+    "active": true
+  },
+  {
+    "doc_id": "SOP-06",
+    "title": "Planned Maintenance Notification",
+    "version": "1.0",
+    "effective": "2023-06-01",
+    "status": "Current",
+    "filename": "SOP-06_planned_maintenance_notification_v1.0.pdf",
+    "sha256": "511fc7f1f217fc4502acadc344020e96311f446252af232655ab889e5e996c86",
+    "active": true
+  },
+  {
+    "doc_id": "STD-01",
+    "title": "Service Standards",
+    "version": "1.0",
+    "effective": "2023-01-01",
+    "status": "Current",
+    "filename": "STD-01_service_standards.pdf",
+    "sha256": "82d404e52ea7abbb6858a222dae34245c0e78115d17aeb5f02e971b218074d01",
+    "active": true
+  }
+]
