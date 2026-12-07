@@ -47,11 +47,18 @@ inspection or repair effects may still influence those examples.
 All reported results use synthetic data and should not be interpreted as
 validated performance on a real electricity network.
 
-## Stub API
+## Anomaly API
 
-The fixed-data API is a contract-compatible integration stub. It does not read
-CSV files at runtime, and its feedback is kept in memory only; feedback is
-cleared when the process restarts.
+The API reads and validates the pipeline's `final_scores.csv` and meter
+metadata once during startup. The default paths are
+`data/processed/anomaly/scores/final_scores.csv` and `data/raw/meters.csv`,
+resolved relative to the repository root. `no_consumption_flags.csv` beside
+the scores is also loaded when present to provide the available detail
+features. Set `ANOMALY_SCORE_CSV`, `ANOMALY_METER_METADATA_CSV`, or
+`ANOMALY_FLAGS_CSV` to override those paths; relative values are resolved
+from the repository root. The fixture repository remains available for
+isolated tests. Missing or invalid required score or metadata files make the
+service unready; it never falls back to fixtures.
 
 From `services/anomaly`:
 
@@ -80,18 +87,20 @@ curl.exe -H "Authorization: Bearer $token" "http://localhost:8002/api/v1/anomali
 curl.exe -X POST "http://localhost:8002/api/v1/anomalies/M000346/feedback" -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"outcome":"confirmed","inspector":"inspector-17","inspected_on":"2024-09-28","notes":"Seal was damaged."}'
 ```
 
-The fixtures include the requested anchors: M000019 and M000026 (F01,
-household, always zero), M000346 (F07, household, zero since late June),
-M000543 (F11, commercial, zero since early August), and M000359 (F08,
-industrial) and M000409 (F09, commercial), which stopped reporting. There are
-three flagged meters per feeder for F01-F11; F12 intentionally has no rows for
-testing the empty state. Scores and global ranks are stable between list and
-detail responses. The detail extension provides 90 days of deterministic daily
-history.
+The current score file contains 600 globally ranked meters from one pipeline
+run. Its `reasons` strings are converted to feature-name lists, while
+`feeder_id`, `category`, and `sanctioned_kw` come from `data/raw/meters.csv`.
+Available `no_consumption`, `zero_share`, and `silent_days` values come from
+`no_consumption_flags.csv`. The score file currently has no `scored_at`
+column, so the `since` filter returns 422 until a timestamp is emitted by the
+pipeline. It also does not contain a full feature table or 90-day history;
+those optional detail fields are omitted rather than populated with fixture
+or synthetic values.
 
-The list/detail/feedback routers depend on `ScoreRepository`, not on the
-fixture implementation. To replace the stub later, implement that protocol
-(currently `StubScoreRepository`) and inject the replacement through
-`create_app(score_repository=...)`; the route and response schemas need not
-change. See [`docs/contract-deviations.md`](docs/contract-deviations.md) for
-the optional schema extensions and additional retry/not-found responses.
+Feedback remains in memory and is cleared when the process restarts. The
+list/detail/feedback routers depend on `ScoreRepository`, not on the CSV
+implementation; a PostgreSQL repository can replace it without changing the
+service or route schemas. `StubScoreRepository` remains injectable with
+`create_app(score_repository=...)` for isolated tests. See
+[`docs/contract-deviations.md`](docs/contract-deviations.md) for the optional
+schema extensions and additional retry/not-found responses.
