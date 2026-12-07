@@ -1,9 +1,10 @@
+import AnomalyPage from "./features/anomaly/AnomalyPage";
 import ForecastPage from "./features/forecast/ForecastPage";
 import KnowledgePage from "./features/knowledge/KnowledgePage";
 
 const modules = [
   { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
-  { name: "Anomaly detection", owner: "Sreedevi", folder: "services/anomaly" },
+  { name: "Anomaly detection", owner: "Sreedevi", folder: "services/anomaly", link: "/anomalies", action: "Open Anomaly Inbox" },
   { name: "Load forecasting", owner: "Diya", folder: "services/forecast", link: "/forecast", action: "Open Forecast Explorer" },
   { name: "Knowledge assistant", owner: "Lorenzo", folder: "services/knowledge", link: "/knowledge", action: "Open Knowledge Assistant" },
   { name: "Operations agent", owner: "Waleed", folder: "services/agent" },
@@ -11,6 +12,7 @@ const modules = [
 
 function App() {
   // No router yet: each panel lives at its own path.
+  if (window.location.pathname.startsWith("/anomalies")) return <AnomalyPage />;
   if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
   if (window.location.pathname.startsWith("/knowledge")) return <KnowledgePage />;
 

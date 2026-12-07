@@ -88,6 +88,57 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/anomalies/{meter_id}/history:
+    get:
+      summary: Daily meter consumption and same-category peer range
+      description: >
+        Requires the operator role. Returns available Asia/Kolkata dates in
+        ascending order, including dates with missing consumption or peer
+        bounds. An out-of-coverage request returns an empty days array.
+      parameters:
+      - name: meter_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^M\d{6}$'
+      - name: start_date
+        in: query
+        description: First IST calendar date, inclusive.
+        schema:
+          type: string
+          format: date
+      - name: end_date
+        in: query
+        description: Last IST calendar date, inclusive.
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: Daily history within the requested dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeterHistory'
+        '401':
+          description: No or invalid token
+          content: &history_error_content
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role not allowed
+          content: *history_error_content
+        '404':
+          description: Unknown meter
+          content: *history_error_content
+        '422':
+          description: Invalid meter ID, date, or reversed date range
+          content: *history_error_content
+        '503':
+          description: Anomaly score data or the precomputed history file is unavailable
+          content: *history_error_content
   /api/v1/anomalies/{meter_id}/feedback:
     post:
       summary: Record an inspection outcome (creates a label)
@@ -190,6 +241,42 @@ components:
           items: *id002
         features:
           type: object
+    MeterHistory:
+      type: object
+      required: [meter_id, days]
+      properties:
+        meter_id:
+          type: string
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/MeterHistoryDay'
+    MeterHistoryDay:
+      type: object
+      required: [day, consumption_kwh, peer_lower_kwh, peer_upper_kwh, peer_count]
+      properties:
+        day:
+          type: string
+          format: date
+        consumption_kwh:
+          type: number
+          nullable: true
+          minimum: 0
+          description: Sum of 24 valid hourly kWh readings, or null for an incomplete day.
+        peer_lower_kwh:
+          type: number
+          nullable: true
+          minimum: 0
+          description: Linear 25th percentile of valid same-category peer totals, or null with fewer than five peers.
+        peer_upper_kwh:
+          type: number
+          nullable: true
+          minimum: 0
+          description: Linear 75th percentile of valid same-category peer totals, or null with fewer than five peers.
+        peer_count:
+          type: integer
+          minimum: 0
+          description: Number of complete peer meters for the date, excluding the selected meter.
     FeedbackIn:
       type: object
       properties:

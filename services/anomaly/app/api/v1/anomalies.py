@@ -1,17 +1,20 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
-from app.api.deps import get_anomaly_service
+from app.api.deps import get_anomaly_service, get_history_repository, get_score_repository
 from app.core.auth import User, require_roles
 from app.core.errors import APIError
+from app.repositories.history_repository import MeterHistoryRepository
+from app.repositories.score_repository import ScoreRepository
 from app.schemas.anomaly import (
     AnomalyDetailOut,
     AnomalyListOut,
     ErrorOut,
     FeedbackIn,
     FeedbackOut,
+    MeterHistoryOut,
 )
 from app.services.anomaly_service import (
     AnomalyService,
@@ -103,6 +106,36 @@ def anomaly_detail(
         return AnomalyDetailOut(**service.get_anomaly(meter_id))
     except MeterNotFoundError:
         raise APIError(404, "meter_not_found", f"unknown meter_id '{meter_id}'") from None
+
+
+@router.get(
+    "/{meter_id}/history",
+    response_model=MeterHistoryOut,
+    responses={
+        **DETAIL_ERRORS,
+        503: {"description": "Score or history data unavailable", "model": ErrorOut},
+    },
+    summary="Daily meter consumption and same-category peer range",
+    description=(
+        "Roles: operator. Returns IST dates in ascending order. Filter bounds are "
+        "inclusive. Incomplete totals and insufficient peer bounds are null."
+    ),
+)
+def meter_history(
+    meter_id: Annotated[str, Path(pattern=r"^M\d{6}$", examples=["M000337"])],
+    user: Annotated[User, Depends(operator_required)],
+    scores: Annotated[ScoreRepository, Depends(get_score_repository)],
+    history: Annotated[MeterHistoryRepository, Depends(get_history_repository)],
+    start_date: Annotated[date | None, Query(description="First IST date (inclusive).")] = None,
+    end_date: Annotated[date | None, Query(description="Last IST date (inclusive).")] = None,
+) -> MeterHistoryOut:
+    if start_date and end_date and start_date > end_date:
+        raise APIError(422, "validation_error", "start_date must be on or before end_date")
+    if not scores.has_meter(meter_id):
+        raise APIError(404, "meter_not_found", f"unknown meter_id '{meter_id}'")
+    return MeterHistoryOut(
+        meter_id=meter_id, days=history.get_days(meter_id, start_date, end_date)
+    )
 
 
 @router.post(

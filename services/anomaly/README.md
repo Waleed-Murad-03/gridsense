@@ -104,3 +104,50 @@ service or route schemas. `StubScoreRepository` remains injectable with
 `create_app(score_repository=...)` for isolated tests. See
 [`docs/contract-deviations.md`](docs/contract-deviations.md) for the optional
 schema extensions and additional retry/not-found responses.
+
+## Daily consumption history
+
+`GET /api/v1/anomalies/{meter_id}/history` requires an operator token. It
+returns `meter_id` and an ascending `days` array. Use optional inclusive
+`start_date` and `end_date` (YYYY-MM-DD in Asia/Kolkata) to select part of the
+available history. With no filters, it returns the entire available period.
+An out-of-coverage request returns an empty array. Each point includes `day`,
+`consumption_kwh`, `peer_lower_kwh`, `peer_upper_kwh`, and `peer_count`.
+
+```powershell
+curl.exe -H "Authorization: Bearer $token" "http://localhost:8002/api/v1/anomalies/M000337/history?start_date=2024-09-01&end_date=2024-09-30"
+```
+
+The bundled artifact covers January 1 through September 30, 2024, using the
+supplied synthetic meter readings. The pipeline sums the 24 hourly energy
+readings (kWh) in each IST calendar day. It uses the existing cleaned and
+hour-aligned readings, which convert Wh to kWh, keep the last exact timestamp
+duplicate, prefer on-hour readings over off-hour readings assigned to the same
+slot, and quarantine invalid values. The builder rejects any duplicate
+meter/hour remaining in the prepared input. A day with any missing,
+source-estimated, interpolated, masked, or feeder-outage hour has a null total.
+Valid observed zero readings remain zero. The chart includes holidays because
+they are observed calendar days. Feature-only holiday exclusions still apply
+in the anomaly scoring pipeline.
+
+Peers are other meters in the same category on the same day. The range pools
+feeders and sanctioned loads within each category. Only peers with complete
+daily totals count. The bounds are the linearly interpolated 25th and 75th
+percentiles. Both bounds are null below five valid peers. The API always
+reports the count, and it can return a peer band on days when the selected
+meter has no valid total.
+
+After updating the standard cleaning and anomaly preparation outputs, rebuild
+the history from `services/anomaly` and restart the API to pick up the result.
+
+```powershell
+py src/build_daily_history.py
+```
+
+The build writes
+`data/processed/anomaly/history/daily_meter_history.csv.gz` at the repository
+root. The CLI also accepts `--readings`, `--meters`, `--outages`, and
+`--output`. Point `ANOMALY_HISTORY_CSV` at a custom gzip output when starting
+the API. The API indexes it once at startup. Missing or invalid history gives
+HTTP 503 on the history endpoint. Unknown meters return 404 and invalid date
+ranges return 422.
