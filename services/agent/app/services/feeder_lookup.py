@@ -8,6 +8,7 @@ class FeederMatch:
     feeder_id: str
     zone: str
     area: str
+    customers: int
 
 
 def _normalise(text: str) -> str:
@@ -30,6 +31,7 @@ class FeederLookup:
                             feeder_id=row["feeder_id"].strip().upper(),
                             zone=row["zone"].strip(),
                             area=area,
+                            customers=int(row["n_meters"]),
                         )
         return cls(areas)
 
