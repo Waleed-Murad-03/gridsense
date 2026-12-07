@@ -46,3 +46,51 @@ inspection or repair effects may still influence those examples.
 
 All reported results use synthetic data and should not be interpreted as
 validated performance on a real electricity network.
+
+## Stub API
+
+The fixed-data API is a contract-compatible integration stub. It does not read
+CSV files at runtime, and its feedback is kept in memory only; feedback is
+cleared when the process restarts.
+
+From `services/anomaly`:
+
+```powershell
+py -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --reload --port 8002 --env-file .env
+```
+
+OpenAPI documentation is available at <http://localhost:8002/docs>. To use a
+Platform-issued token, sign in through `POST
+http://localhost:8000/api/v1/auth/login` with your own Platform credentials,
+then set `$token` to the returned `access_token`. Configure
+`ANOMALY_JWT_SECRET` in the local `.env` to the same HS256 signing secret used
+by the Platform issuer; do not commit `.env` or share that secret.
+For local-only testing, the copied forecast auth helper can mint a development
+token with `py -m app.core.auth --role operator --minutes 60 --env-file .env`.
+
+PowerShell examples:
+
+```powershell
+$token = "<access_token returned by Platform>"
+curl.exe -H "Authorization: Bearer $token" "http://localhost:8002/api/v1/anomalies?feeder_id=F07&top_k=20"
+curl.exe -H "Authorization: Bearer $token" "http://localhost:8002/api/v1/anomalies/M000346"
+curl.exe -X POST "http://localhost:8002/api/v1/anomalies/M000346/feedback" -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"outcome":"confirmed","inspector":"inspector-17","inspected_on":"2024-09-28","notes":"Seal was damaged."}'
+```
+
+The fixtures include the requested anchors: M000019 and M000026 (F01,
+household, always zero), M000346 (F07, household, zero since late June),
+M000543 (F11, commercial, zero since early August), and M000359 (F08,
+industrial) and M000409 (F09, commercial), which stopped reporting. There are
+three flagged meters per feeder for F01-F11; F12 intentionally has no rows for
+testing the empty state. Scores and global ranks are stable between list and
+detail responses. The detail extension provides 90 days of deterministic daily
+history.
+
+The list/detail/feedback routers depend on `ScoreRepository`, not on the
+fixture implementation. To replace the stub later, implement that protocol
+(currently `StubScoreRepository`) and inject the replacement through
+`create_app(score_repository=...)`; the route and response schemas need not
+change. See [`docs/contract-deviations.md`](docs/contract-deviations.md) for
+the optional schema extensions and additional retry/not-found responses.
