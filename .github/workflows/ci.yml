@@ -20,43 +20,42 @@ jobs:
     outputs:
       services: ${{ steps.services.outputs.changes }}
       frontend: ${{ steps.frontend.outputs.frontend }}
-
-      steps:
-        # Needed on pushes to main, where the filter compares commits with git.
-        - uses: actions/checkout@v5
-        - uses: dorny/paths-filter@v3
-          id: services
-          with:
-            filters: |
-              platform:
-                - services/platform/**
-                - contracts/api/platform.yaml
-                - .github/workflows/ci.yml
-              forecast:
-                - services/forecast/**
-                - contracts/api/forecast.yaml
-                - .github/workflows/ci.yml
-              anomaly:
-                - services/anomaly/**
-                - contracts/api/anomaly.yaml
-                - .github/workflows/ci.yml
-              knowledge:
-                - services/knowledge/**
-                - contracts/api/knowledge.yaml
-                - data/raw/documents/**
-                - .github/workflows/ci.yml
-              agent:
-                - services/agent/**
-                - contracts/api/agent.yaml
-                - .github/workflows/ci.yml
-        - uses: dorny/paths-filter@v3
-          id: frontend
-          with:
-            filters: |
-              frontend:
-                - frontend/**
-                - contracts/api/**
-                - .github/workflows/ci.yml
+    steps:
+      # Needed on pushes to main, where the filter compares commits with git.
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: services
+        with:
+          filters: |
+            platform:
+              - services/platform/**
+              - contracts/api/platform.yaml
+              - .github/workflows/ci.yml
+            forecast:
+              - services/forecast/**
+              - contracts/api/forecast.yaml
+              - .github/workflows/ci.yml
+            anomaly:
+              - services/anomaly/**
+              - contracts/api/anomaly.yaml
+              - .github/workflows/ci.yml
+            knowledge:
+              - services/knowledge/**
+              - contracts/api/knowledge.yaml
+              - data/raw/documents/**
+              - .github/workflows/ci.yml
+            agent:
+              - services/agent/**
+              - contracts/api/agent.yaml
+              - .github/workflows/ci.yml
+      - uses: dorny/paths-filter@v3
+        id: frontend
+        with:
+          filters: |
+            frontend:
+              - frontend/**
+              - contracts/api/**
+              - .github/workflows/ci.yml
 
   service-tests:
     needs: changes
