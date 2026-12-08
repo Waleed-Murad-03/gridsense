@@ -18,7 +18,7 @@ from app.core.settings import SERVICE_DIR, Settings
 from app.main import create_app
 from app.registry import registry as R
 from app.registry.__main__ import main as cli
-from app.registry.gate import Evidence, GateConfig, check_gate
+from app.registry.gate import Evidence, GateConfig, check_gate, holdout_id
 
 SECRET = "pytest-only-secret-0123456789"
 CFG = GateConfig.load()
@@ -55,10 +55,13 @@ def _aliases(c, version):
 
 
 def _gate(c, version, passed=True):
-    """Record a gate result on a version (the evidence itself is tested in test_gate.py)."""
-    e = Evidence(holdout_version=CFG.holdout_version, holdout_wape=3.30 if passed else 9.0, ridge_wape=4.67,
+    """Record a gate result on a version (the evidence itself is tested in test_gate.py).
+    3.30% passes against the first champion's 3.372%: the limit is (1 - 0.02) x 3.372 = 3.305%."""
+    e = Evidence(holdout_version=CFG.holdout_version, holdout_id=holdout_id(CFG, R.DATA_FILE),
+                 holdout_wape=3.30 if passed else 9.0, ridge_wape=4.67,
                  champion_wape=3.372, predictions_kw=np.full((336, 24), 40.0), inference_ms=5.0,
-                 model_bytes=175_000, training_run_id="r", data_version="d", git_commit="g")
+                 model_bytes=175_000, training_run_id="r", data_version="d", git_commit="g",
+                 edge_case_predictions_kw={k.name: np.full((1, 24), 30.0) for k in CFG.edge_cases})
     result = check_gate(e, CFG)
     assert result.passed is passed
     R.record_gate(c, CFG, str(version), e, result)
@@ -132,6 +135,38 @@ def test_a_gate_on_an_old_holdout_cannot_be_promoted(store):
         R.promote(c, CFG, str(scored.version))
 
 
+def test_a_gate_on_data_that_has_since_changed_cannot_be_promoted(store, tmp_path):
+    c, _, runs = store
+    scored, _ = _setup(c, runs)
+    _gate(c, scored.version)
+    changed = tmp_path / "forecast_table.csv.gz"
+    changed.write_bytes(R.DATA_FILE.read_bytes() + b"x")                  # same dates, other data
+    with pytest.raises(R.RegistryError, match="holdout id"):
+        R.promote(c, CFG, str(scored.version), data_file=changed)
+
+
+def test_every_gate_result_records_the_versioned_holdout(store):
+    c, _, runs = store
+    scored, _ = _setup(c, runs)
+    _gate(c, scored.version)
+    tags = c.get_model_version(NAME, str(scored.version)).tags
+    assert tags["gate.holdout_first_day_ist"] == "2024-09-02" and tags["gate.holdout_last_day_ist"] == "2024-09-29"
+    assert tags["gate.holdout_version"] == CFG.holdout_version
+    assert tags["gate.holdout_id"] == holdout_id(CFG, R.DATA_FILE) and tags["gate.delta"] == "0.02"
+    assert tags["gate.report"].startswith("GATE PASS") and "edge_cases" in tags["gate.report"]
+
+
+def test_rollback_is_one_alias_move(store):
+    c, _, runs = store
+    scored, full = _setup(c, runs)
+    _gate(c, scored.version)
+    R.promote(c, CFG, str(scored.version))
+    versions_before = {str(v.version) for v in c.search_model_versions(f"name = '{NAME}'")}
+    R.rollback(c, CFG)
+    assert _aliases(c, full.version) == {R.CHAMPION}
+    assert {str(v.version) for v in c.search_model_versions(f"name = '{NAME}'")} == versions_before   # nothing deleted
+
+
 # ---------- the commands, end to end on real data ----------
 
 def test_commands_setup_gate_promote_rollback(store, capsys):
@@ -142,11 +177,16 @@ def test_commands_setup_gate_promote_rollback(store, capsys):
     assert "ONE-TIME SETUP" in out and "champion -> v2" in out
     assert cli(["setup"]) == 1                                             # refused the second time
     assert cli(["rollback"]) == 1                                          # first champion: refused
-    # lstm-v1 never saw the holdout, so it can stand in for its own hold-back copy
-    assert cli(["gate", "--version", "1", "--holdback", str(MODELS / "lstm-v1")]) == 0
+    # lstm-v1 never saw the holdout, so it can stand in for its own hold-back copy. It scores the same
+    # as the champion's reference (lstm-v1's own 3.372%), so it is NOT better by delta: the gate fails.
+    assert cli(["gate", "--version", "1", "--holdback", str(MODELS / "lstm-v1")]) == 1
     out = capsys.readouterr().out
-    assert "GATE PASS" in out and "beats_ridge" in out
-    assert c.get_model_version(NAME, "1").tags["gate.result"] == "pass"
+    assert "GATE FAIL" in out and "[FAIL] vs_champion" in out
+    for ok in ["beats_ridge", "edge_cases", "speed_budget", "size_budget", "recorded_in_mlflow"]:
+        assert f"[ok] {ok}" in out, ok
+    assert c.get_model_version(NAME, "1").tags["gate.result"] == "fail"
+    assert cli(["promote", "--version", "1"]) == 1                         # refused: the gate failed
+    _gate(c, 1)                                                            # a passing result, to try promote
     assert cli(["promote", "--version", "1"]) == 0 and _aliases(c, 1) == {R.CHAMPION}
     assert cli(["rollback"]) == 0 and _aliases(c, 2) == {R.CHAMPION}
     assert cli(["status"]) == 0
