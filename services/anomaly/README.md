@@ -310,15 +310,60 @@ py -m src.registry rollback
 ```
 
 For a subsequent release, pass `--compare-champion <champion-version>` to
-the challenger command and use a later holdout cutoff on or after that
+the challenger command and use a holdout cutoff on or after that
 champion's training date. Review the saved `promotion_evidence` before
 promoting. Promotion checks that the compared version is still champion
 and leaves the alias in place when the offline gate fails. The registered
 pyfunc serves the version's frozen meter ranking and carries the fitted
-bundle. Routine fits keep the existing LOF mode and algorithms. Registry
-operations leave the currently configured API score bundle in place until
-Platform deploys a release. See the [decision record](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
+bundle. Routine fits keep the existing LOF mode and algorithms. The API
+defaults to CSV; set `ANOMALY_MODEL_SOURCE=registry` in an environment
+with MLflow installed to load the champion and its score bundle at startup.
+Restart after promotion or rollback to load the new alias target. Readiness
+fails if the configured champion cannot be loaded. See the
+[decision record](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
 
 To run the optional local tracking server, use
 `mlflow server --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts --port 5000`
 and set `MLFLOW_TRACKING_URI` to the local server URL in the client shell.
+
+### 90-day shadow period
+
+Use the same persistent `--shadow-db` path, feedback store and tracking URI
+for each invocation. Once a champion exists, pass `--shadow-db` to the
+monthly candidate command. A triggered run registers a version and can start
+a shadow period. During an active period, subsequent runs register new
+versions without changing the pinned pair. The monthly thresholds and
+cooldown still apply. If no evaluation cutoff is supplied, the scheduling
+command uses the current champion's training date. For a manually registered challenger, start the period
+with:
+
+```powershell
+$env:PYTHONPATH = ".;src"
+py -m src.shadow --db .local/shadow.sqlite3 start --capacity 20
+py -m src.shadow --db .local/shadow.sqlite3 score --scored-on <YYYY-MM-DD> --standard-readings .local/standard-months
+py -m src.shadow --db .local/shadow.sqlite3 evaluate
+py -m src.registry promote --version <challenger-version> --shadow-db .local/shadow.sqlite3 --shadow-start <YYYY-MM-DD>
+py -m src.shadow --db .local/shadow.sqlite3 monitor --since <YYYY-MM-DD> --reference-rate <comparable-rate>
+py -m src.registry rollback
+```
+
+Run `score` for each operational batch independently of retraining, while the
+same champion is serving. It freezes both scores and assigns inspections to
+the champion's top K, the challenger's top K outside the champion queue, or a
+deterministic random audit outside both. It reserves up to five places for
+random audits. Consume the assignments in the field workflow and submit
+results through the existing feedback endpoint. Only outcomes after assignment
+and within the period count. The shadow queue leaves the live Inbox unchanged.
+
+The two versions use the same date's meter features and unsupervised refit,
+with their stored supervised fits and weights. This measures the difference
+between two versions of the same recipe; changed algorithm recipes need a
+separate evaluation. Each meter contributes at most one outcome. Promotion
+requires 90 elapsed days, enough verified coverage across all three channels,
+a positive lower 95% paired bootstrap bound for AP gain, an AP gain of at
+least 0.02, preserved confirmed hits at K, and a pass on the offline gate.
+An inconclusive result keeps the champion. MLflow retains every registered
+version and records inspection assignments, decision reports, and rollback
+events. `monitor` flags a drop in the confirmed rate on at least 30 distinct
+inspected meters from the chosen champion version. This is a review signal.
+Platform can schedule the commands and approve any release or rollback.
