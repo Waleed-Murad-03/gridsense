@@ -255,6 +255,29 @@ One model serves all 12 feeders (42,913 weights).
 
 **Keep the previous version** so it can be rolled back. A WAPE threshold alone must never replace a new model without the gate.
 
+### How this is done now (MLflow registry)
+
+- **Registry:** both versions are registered in MLflow as `gridsense-forecast`: version 1 = `lstm-v1`, version 2 = `lstm-v1-full`. Each records its training run, git commit and data version.
+- **Aliases:** `champion` (in use) and `challenger` (being checked); MLflow's old stages are not used.
+- **First champion: `lstm-v1-full` (version 2), set by a one-time setup step, not by the gate.** It cannot be scored, because it was trained on all data. Its reference WAPE on the holdout is `lstm-v1`'s: **3.37%**.
+- **The gate** is a tested function (`app/registry/gate.py`); its numbers are in `gate.toml`:
+
+| Check | Rule | Why this number |
+|---|---|---|
+| Fixed holdout | the last 4 full weeks, 2–29 Sep 2024 (India dates), versioned | the newest data; move it when new data arrives |
+| Beats Ridge | hold-back WAPE lower than Ridge trained on the same data | Ridge is the best baseline (4.67% on this holdout) |
+| Against the champion | at most **0.10** WAPE points worse | the 7 tuning runs differed by at most 0.08 points and the rolling-origin std was 0.08, so smaller gaps are noise |
+| Sanity | 24 values per forecast, none missing, none negative | the output contract |
+| Speed | at most **50 ms** for 12 feeders × 24 h (model only) | measured 3.4 ms median; leaves room for slower machines |
+| Size | `model.pt` at most **5 MB** | each current version is about 0.18 MB |
+| Recorded | training run, data version and git commit in MLflow | every model must be traceable |
+
+The margin, the speed budget and the size budget are still **to be agreed with the team** (marked `TEAM` in `gate.toml`).
+
+**Commands** (from `services/forecast`): `python -m app.registry status | setup | register | train-holdback | gate | promote | rollback`. See `README.md`, "Model registry".
+
+**Rollback** moves `champion` back to the version it replaced; then restart the service. The service loads the champion only when `FORECAST_MODEL_SOURCE=registry`. The default, `folder`, keeps working without an MLflow server.
+
 ## 13. Ideas for improvement
 
 - **Day-before and day-after holiday features**, plus a "festival week" flag. Cheap to add, and they target a known failure.
