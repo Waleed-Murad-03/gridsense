@@ -106,3 +106,8 @@ class ModelInfo(BaseModel):
     accuracy_model_version: str | None
     reported_accuracy: dict | None
     note: str
+    # Additive: where the served model came from (FORECAST_MODEL_SOURCE).
+    model_source: str = "folder"                 # folder | registry
+    registered_model: str | None = None          # e.g. gridsense-forecast (registry only)
+    registry_version: str | None = None          # the MLflow model version number (registry only)
+    registry_alias: str | None = None            # champion (registry only)
