@@ -440,6 +440,64 @@ python -m app.jobs.run_forecast
 - Later, the API can read forecasts from the table instead of running the model per request.
 
 
+## Loading the cleaned data into PostgreSQL
+
+`python -m app.jobs.load_clean_data` copies the cleaned files into the shared tables `clean_load` and `weather` (`contracts/tables.sql`), for Platform and the other services.
+
+### What goes where
+
+| File (`data/processed/forecast/`) | Table | Loaded columns | **Not loaded** (no column for them) |
+|---|---|---|---|
+| `clean_load.csv` (184,032 rows) | `clean_load` | `feeder_id`, `ts_start`, `load_kw`, `is_estimated` | `is_outage`, `is_planned_outage` |
+| `clean_weather.csv` (61,344 rows) | `weather` | `zone`, `ts_start`, `temp_c`, `humidity_pct` | `is_estimated` |
+
+- **Outage hours are loaded without their flag.** 159 of the 218 outage hours have `load_kw = 0` (a real zero during an outage). In `clean_load` they look like any other hour. To tell them apart, join with `outage_events` (loaded by Platform) or use `clean_load.csv`.
+- **Never loaded:** `quarantine.csv` (998 set-aside rows). The shared `quarantine_rows` table has the same four columns (`source_file`, `row_number`, `reason`, `raw_row`; `id` and `ingested_at` are filled by the database), so it could take them. Whether it should is for Diya and Platform to decide.
+- **Times** are UTC hour starts. India hours start at :30 in UTC, for example 00:00 India time = 18:30 UTC. A time with no time zone is refused, never assumed.
+- **Empty values stay NULL** (121 empty `load_kw` hours, 120 of them F10's November 2023 gap). Never zero-filled, never guessed.
+
+### When to run it
+
+1. After Platform's `services/platform/pipeline/load_reference.py`, which fills `feeders`. Every `feeder_id` must exist there, and the zones are checked against `feeders.zone`.
+2. Before the batch forecast job, if that job or anything else should read load and weather from the database.
+3. Again whenever the cleaned files change (`python src/run_cleaning.py`). Only new or changed rows are written.
+
+### Run it
+
+From `services/forecast`, with the venv active and the database running (`docker compose up -d db`). `DATABASE_URL` points at `localhost` from your laptop, and `--env-file` reads it from the root `.env` without printing it:
+
+```powershell
+python -m app.jobs.load_clean_data --env-file ../../.env --dry-run    # only report what would be written
+python -m app.jobs.load_clean_data --env-file ../../.env              # load (about 20 s)
+```
+
+Example output (first load, then a second run):
+
+```
+clean_load: read=184032 inserted=184032 updated=0 unchanged=0 failed=0 (not loaded: is_outage, is_planned_outage)
+weather: read=61344 inserted=61344 updated=0 unchanged=0 failed=0 (not loaded: is_estimated)
+clean_load: read=184032 inserted=0 updated=0 unchanged=184032 failed=0 ...
+```
+
+**How it writes:**
+- **Upsert on the primary key:** `(feeder_id, ts_start)` and `(zone, ts_start)`. Running it twice never duplicates rows, and a row with the same values is left alone.
+- **One transaction per table,** in batches of 10,000 rows. A failure leaves that table exactly as it was.
+- **Writes only** `clean_load` and `weather`. It reads `feeders` and never writes it. It never creates or changes tables.
+- **Row problems stop that table:** an unknown feeder or zone, a bad time or value, or a duplicate key. Nothing of that table is written, and every problem is reported (never skipped silently).
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Both tables loaded, or already up to date |
+| 1 | A table had row problems or was rolled back and was not loaded (the other table may be) |
+| 2 | Could not start: `DATABASE_URL` missing, database unreachable, or files missing or unreadable |
+
+**Tests:** run `pytest tests/test_load_clean_data.py`.
+- The tests without a database always run.
+- The database tests write only rows dated in 1999, delete only those, check that no other row changed, and skip themselves when no database is reachable.
+
+**In production** this step belongs to Platform's data pipeline, next to `load_reference.py`. This command is the forecast squad's version, so the tables can be filled now from the same cleaned files the model was trained on.
+
+
 ## Model versions
 
 | Version | Trained on | Scored? | Use |
