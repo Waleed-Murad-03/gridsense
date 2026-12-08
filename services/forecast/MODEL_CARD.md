@@ -250,7 +250,7 @@ One model serves all 12 feeders (42,913 weights).
 
 **Before promoting a new model**, it must pass **the platform's quality gate**:
 - tests pass (`tests/test_no_leakage.py`, `tests/test_predict.py`)
-- a hold-back check: retrain without the last 4 weeks and score them; it must beat Ridge and not be worse than the current model
+- a hold-back check: retrain without the last 4 weeks and score them; it must be better than the current model by at least delta (WAPE_new <= (1 - delta) × WAPE_champion, brief section 8.1) and also beat Ridge
 - logged in MLflow
 
 **Keep the previous version** so it can be rolled back. A WAPE threshold alone must never replace a new model without the gate.
@@ -260,23 +260,33 @@ One model serves all 12 feeders (42,913 weights).
 - **Registry:** both versions are registered in MLflow as `gridsense-forecast`: version 1 = `lstm-v1`, version 2 = `lstm-v1-full`. Each records its training run, git commit and data version.
 - **Aliases:** `champion` (in use) and `challenger` (being checked); MLflow's old stages are not used.
 - **First champion: `lstm-v1-full` (version 2), set by a one-time setup step, not by the gate.** It cannot be scored, because it was trained on all data. Its reference WAPE on the holdout is `lstm-v1`'s: **3.37%**.
-- **The gate** is a tested function (`app/registry/gate.py`); its numbers are in `gate.toml`:
+- **The gate** follows the brief (section 8.1). It is a tested function (`app/registry/gate.py`), and its numbers are in `gate.toml`. A challenger is promoted only if **all** of these hold:
 
 | Check | Rule | Why this number |
 |---|---|---|
-| Fixed holdout | the last 4 full weeks, 2–29 Sep 2024 (India dates), versioned | the newest data; move it when new data arrives |
-| Beats Ridge | hold-back WAPE lower than Ridge trained on the same data | Ridge is the best baseline (4.67% on this holdout) |
-| Against the champion | at most **0.10** WAPE points worse | the 7 tuning runs differed by at most 0.08 points and the rolling-origin std was 0.08, so smaller gaps are noise |
-| Sanity | 24 values per forecast, none missing, none negative | the output contract |
+| Fixed, versioned holdout | the last 4 full weeks, 2–29 Sep 2024 (India dates); every result records the dates, the label and a holdout id (a hash of the dates and of `forecast_table.csv.gz`) | the newest data; a decision can be replayed, and a data change is caught |
+| Better than the champion | `WAPE_new <= (1 - delta) × WAPE_champion`, **delta = 0.02**: today at most 3.305% against 3.372%; an equal score fails | 2% of 3.37% is about 0.07 points, about my tuning noise of 0.08, so the improvement has to be real |
+| Beats Ridge (extra rule) | hold-back WAPE lower than Ridge trained on the same data | Ridge is the best baseline (4.67% on this holdout) |
+| Sanity | 24 values per forecast, none missing, none negative, on the holdout | the output contract |
+| Edge cases | the same, on real days where forecasts are most likely to break: F10 on 22 Nov 2023 (first window after its 120-hour gap), Diwali 12 Nov 2023, the hottest day 20 May 2024 (39.5 °C) | "stable on edge cases" |
 | Speed | at most **50 ms** for 12 feeders × 24 h (model only) | measured 3.4 ms median; leaves room for slower machines |
 | Size | `model.pt` at most **5 MB** | each current version is about 0.18 MB |
-| Recorded | training run, data version and git commit in MLflow | every model must be traceable |
+| Recorded | training run, data version and code commit in MLflow | every model must be traceable |
 
-The margin, the speed budget and the size budget are still **to be agreed with the team** (marked `TEAM` in `gate.toml`).
+delta, the speed budget, the size budget and the holdout dates are still **to be agreed with the team** (marked `TEAM` in `gate.toml`). 3% (about 0.10 points, clearly above the noise) is the stricter option.
+
+**Release path:**
+1. register
+2. gate
+3. move the `champion` alias (`promote`)
+4. restart or reload the service
+5. verify health: `/ready` and `/model-info` show the new version
+
+**Rollback is one step:** move the `champion` alias back (`rollback`), then restart and verify health. Nothing is retrained or deleted.
 
 **Commands** (from `services/forecast`): `python -m app.registry status | setup | register | train-holdback | gate | promote | rollback`. See `README.md`, "Model registry".
 
-**Rollback** moves `champion` back to the version it replaced; then restart the service. The service loads the champion only when `FORECAST_MODEL_SOURCE=registry`. The default, `folder`, keeps working without an MLflow server.
+The service loads the champion only when `FORECAST_MODEL_SOURCE=registry`. The default, `folder`, keeps working without an MLflow server.
 
 ## 13. Ideas for improvement
 
