@@ -1,0 +1,43 @@
+# Forecast API service only: what the container needs to serve forecasts (used by the Dockerfile).
+# Every version is copied from requirements-lock.txt (the tested environment); nothing new, nothing upgraded.
+# Not here: Jupyter, matplotlib, MLflow, pytest, python-dotenv (training, notebooks and tests only;
+# see requirements.txt). MLflow is only needed for FORECAST_MODEL_SOURCE=registry: requirements-registry.txt.
+# torch is installed first from the PyTorch CPU index (same version, CPU build, no GPU libraries).
+
+# What the service imports
+fastapi==0.165.2
+uvicorn==0.55.0
+pydantic==2.14.4
+pandas==3.1.2
+numpy==2.5.5
+torch==2.15.0
+scikit-learn==1.9.1      # the accuracy route refits Ridge (the baseline) at startup
+tzdata==2026.6           # time zone data for India time, also on a slim Linux image
+
+# Their dependencies, pinned too
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+cloudpickle==3.1.3
+filelock==4.3.3
+fsspec==2026.9.0
+h11==0.16.0
+idna==3.21
+Jinja2==3.1.6
+joblib==1.6.0
+MarkupSafe==3.0.4
+mpmath==1.3.0
+narwhals==2.30.0
+networkx==3.7
+opentelemetry-api==1.46.1
+pydantic_core==2.50.5
+python-dateutil==2.9.0.post0
+scipy==1.18.1
+setuptools==84.2.1
+six==1.17.0
+starlette==1.10.0
+sympy==1.14.0
+threadpoolctl==3.8.0
+typing_extensions==4.16.0
+typing-inspection==0.4.5

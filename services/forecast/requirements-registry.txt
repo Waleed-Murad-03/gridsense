@@ -1,0 +1,4 @@
+# Only for FORECAST_MODEL_SOURCE=registry (load the "champion" from MLflow).
+# Version from requirements-lock.txt. Install on top of requirements-api.txt; in Docker:
+#   docker build --build-arg WITH_REGISTRY=true ...
+mlflow==3.18.0
