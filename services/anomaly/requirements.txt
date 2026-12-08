@@ -8,3 +8,4 @@ scikit-learn>=1.5
 mlflow==3.18.0
 pyarrow>=17
 PyYAML>=6.0
+psycopg[binary]==3.3.9
