@@ -25,3 +25,8 @@ inspections. Re-test supervised weights of 0, 0.25, 0.5 and 0.75 on every
 run and keep zero without a supported improvement. Use a separate frozen
 forward check alongside the rolling evaluation. Platform makes the
 promotion decision.
+
+The local registry supports a versioned ranking bundle and alias rollback.
+The offline gate compares same-cohort average precision against the peer
+baseline and, when available, a reproduced champion recipe. See the
+[registry and retraining decision](../../docs/decisions/0008-anomaly-retraining-and-registry.md).

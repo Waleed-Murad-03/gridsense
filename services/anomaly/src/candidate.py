@@ -26,12 +26,15 @@ from app.services.training_dataset_service import (
     TrainingDatasetService,
     align_feature_snapshots,
 )
-from blend import average_unsupervised_ranks, blend_scores
-from config import AS_OF, BLEND_WEIGHTS, PROCESSED_DIR, RANDOM_SEED, RAW_DIR, TEMPORAL_HOLDOUT_CUTOFF
+from blend import _paired_bootstrap_standard_error, average_unsupervised_ranks, blend_scores
+from config import (
+    AS_OF, BLEND_WEIGHTS, DEFAULT_TRACKING_URI, PROCESSED_DIR, RANDOM_SEED, RAW_DIR, TEMPORAL_HOLDOUT_CUTOFF,
+)
 from daily_history import build_daily_history
 from evaluate import inspection_review_status
 from features import IST, build_features
 from models import fit_inspection_models, fit_unsupervised_models
+from monthly_readings import reading_files
 from retraining_schedule import label_trigger, other_triggers, run_monthly
 from temporal_blend import BlendFold, CHALLENGER_K_VALUES, DEFAULT_INSPECTION_CAPACITY, select_temporal_blend
 from train import _read_inputs, score_meters
@@ -177,6 +180,48 @@ def _wilson_interval(successes: int, count: int) -> list[float] | None:
     return [max(0.0, (center - radius) / scale), min(1.0, (center + radius) / scale)]
 
 
+def _promotion_evidence(ranking, holdout, scores, evaluation, cutoff, capacity, champion_version, provenance):
+    inspected = holdout.merge(ranking, on="meter_id", validate="one_to_one")
+    cohort_columns = ["meter_id", "label", "inspected_on"]
+    split_payload = inspected[cohort_columns].sort_values("meter_id").to_csv(index=False)
+    split = f"forward-ist-v1:{cutoff}:{capacity}:{sha256(split_payload.encode()).hexdigest()}"
+    data_version = sha256(json.dumps(provenance["input_sha256"], sort_keys=True).encode()).hexdigest()[:12]
+    candidate_column = "blend" if "blend" in ranking else "unsupervised_score"
+
+    def measures(column):
+        top = ranking.sort_values([column, "meter_id"], ascending=[False, True]).head(capacity)
+        positives = inspected.loc[inspected["label"].eq(1)]
+        by_category = {
+            category: float(rows["meter_id"].isin(top["meter_id"]).mean())
+            for category, rows in positives.groupby("category")
+        }
+        return {
+            "average_precision": evaluation["metrics"][column]["average_precision"],
+            "eval_split": split, "data_version": data_version, "category_recall": by_category,
+        }
+
+    # Category belongs to the frozen roster and is not a score column.
+    candidate = measures(candidate_column)
+    candidate.update({
+        "n_rows": len(scores), "n_null_scores": int(scores["score"].isna().sum()),
+        "score_min": float(scores["score"].min()), "score_max": float(scores["score"].max()),
+        "rank_unique": bool(scores["rank"].is_unique),
+    })
+    champion = None
+    if champion_version is not None:
+        champion = measures("prior_champion")
+        labels = inspected["label"].to_numpy()
+        if min(np.count_nonzero(labels == label) for label in (0, 1)) >= 5:
+            candidate["paired_ap_se"] = _paired_bootstrap_standard_error(
+                labels, inspected[candidate_column].to_numpy(),
+                inspected["prior_champion"].to_numpy(), samples=1000, seed=RANDOM_SEED,
+            )
+    return {
+        "candidate": candidate, "champion": champion, "baseline": measures("baseline_rank"),
+        "compared_champion_version": champion_version,
+    }
+
+
 def _can_fit(training: pd.DataFrame) -> bool:
     return not training.empty and bool(
         training.groupby("label")["meter_id"].nunique().reindex([0, 1], fill_value=0).min() >= 5
@@ -230,7 +275,7 @@ def _rolling_folds(
 
 def _provenance(args: argparse.Namespace) -> dict:
     files = {
-        "readings": args.standard_readings,
+        **{f"readings/{path.name}": path for path in reading_files(args.standard_readings, args.as_of)},
         "meters": args.metadata_dir / "meters.csv",
         "feeders": args.metadata_dir / "feeders.csv",
         **{name: args.prep_dir / name for name in (
@@ -252,23 +297,29 @@ def _provenance(args: argparse.Namespace) -> dict:
         for path in (
             *(source_dir / name for name in (
                 "candidate.py", "temporal_blend.py", "retraining_schedule.py", "features.py",
-                "models.py", "blend.py", "train.py", "daily_history.py",
+                "models.py", "blend.py", "train.py", "daily_history.py", "monthly_readings.py", "config.py",
             )),
             source_dir.parent / "app/services/training_dataset_service.py",
         )
     }
     commit = os.getenv("GITHUB_SHA")
-    if not commit:
-        try:
+    dirty = None
+    try:
+        if not commit:
             commit = subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent,
                 stderr=subprocess.DEVNULL, text=True,
             ).strip()
-        except (OSError, subprocess.CalledProcessError):
-            commit = None
+        changes = subprocess.check_output(
+            ["git", "status", "--porcelain", "--", "."], cwd=source_dir.parent,
+            stderr=subprocess.DEVNULL, text=True,
+        )
+        dirty = bool(changes.strip())
+    except (OSError, subprocess.CalledProcessError):
+        pass
     return {
         "input_sha256": digests, "source_sha256": source_hashes,
-        "code_commit": commit, "seed": RANDOM_SEED,
+        "code_commit": commit, "git_dirty": dirty, "seed": RANDOM_SEED,
     }
 
 
@@ -281,10 +332,14 @@ def run_candidate(
 ) -> dict[str, Any]:
     if args.min_new_labels < 1 or args.min_new_confirmed < 1:
         raise ValueError("new label and confirmed thresholds must be positive")
+    uri = args.tracking_uri or DEFAULT_TRACKING_URI
     inputs = _read_inputs(
         args.prep_dir, args.metadata_dir, include_labels=False, include_readings=False,
     )
-    readings = prepare_observed_hours(pd.read_csv(args.standard_readings))
+    readings = prepare_observed_hours(pd.concat(
+        [pd.read_csv(path) for path in reading_files(args.standard_readings, args.as_of)],
+        ignore_index=True,
+    ))
     local = readings["ts_start"].dt.tz_convert(IST)
     if readings.empty or not local.min().date() <= args.cutoff < args.as_of <= local.max().date():
         raise ValueError("cutoff and scoring date must fall inside the reading coverage")
@@ -348,6 +403,14 @@ def run_candidate(
     if "process_change" in reasons:
         completed_changes.add(change_id)
 
+    champion_report = None
+    if args.compare_champion:
+        from src.registry import connect, training_report
+
+        champion_report = training_report(connect(uri), args.compare_champion)
+        if date.fromisoformat(champion_report["scoring_as_of"]) > args.cutoff:
+            raise ValueError("choose an evaluation cutoff on or after the champion training date")
+
     past_training = training.loc[training["inspection_id"].isin(past["inspection_id"])]
     folds = _rolling_folds(candidate, training, snapshot, args.as_of)
     selection = select_temporal_blend(folds, args.as_of, inspection_capacity=args.inspection_capacity)
@@ -372,6 +435,27 @@ def run_candidate(
             blend[["meter_id", "score"]].rename(columns={"score": "blend"}),
             on="meter_id", validate="one_to_one",
         )
+    provenance = _provenance(args)
+    if champion_report is not None:
+        recipe_paths = ("models.py", "features.py", "blend.py", "config.py")
+        if any(
+            champion_report["provenance"]["source_sha256"].get(path) != provenance["source_sha256"][path]
+            for path in recipe_paths
+        ):
+            raise ValueError("champion recipe differs; obtain a separately evaluated champion reference")
+        old_ids = champion_report["training_inspection_ids"]
+        old_training = past_training.loc[past_training["inspection_id"].isin(old_ids)]
+        old_weight = champion_report["supervised_weight"]
+        if old_weight and not _can_fit(old_training):
+            raise ValueError("insufficient disjoint labels to reproduce the champion's supervised recipe")
+        old_scores = cutoff_features[["meter_id", "category"]].assign(logistic_probability=0.0)
+        if old_weight:
+            old_scores, _ = fit_inspection_models(cutoff_features, old_training, fit_forest=False)
+        champion_rank = blend_scores(unsupervised, old_scores, weight=old_weight)
+        ranking = ranking.merge(
+            champion_rank[["meter_id", "score"]].rename(columns={"score": "prior_champion"}),
+            on="meter_id", validate="one_to_one",
+        )
     capacities = tuple(sorted(set(CHALLENGER_K_VALUES) | {args.inspection_capacity}))
     evaluation = evaluate_rankings(ranking, future, set(past_training.get("meter_id", [])), capacities)
     evaluation["training_meters"] = past_training["meter_id"].nunique()
@@ -387,7 +471,6 @@ def run_candidate(
             history_readings.loc[history_dates.dt.date.le(args.as_of)], inputs["meters"], inputs["outages"]
         )
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    uri = args.tracking_uri or f"sqlite:///{(args.output_dir / 'mlflow.db').resolve().as_posix()}"
     mlflow.set_tracking_uri(uri)
     mlflow.set_experiment("gridsense-anomaly")
     with mlflow.start_run(run_name="inspection-feedback-challenger") as run:
@@ -423,7 +506,7 @@ def run_candidate(
             "schedule_state": str(args.schedule_state.resolve()) if monthly_check else None,
             "finished_at": finished_at,
             "completed_process_changes": sorted(completed_changes),
-            "provenance": _provenance(args),
+            "provenance": provenance,
             **counts,
         }
         mlflow.log_params({key: report[key] for key in (
@@ -451,6 +534,19 @@ def run_candidate(
             "supervised_weight": models["weight"], "run_id": run_id, "model_version": version,
         }, datetime.now(timezone.utc))
         scores.to_csv(staging / "candidate_scores.csv", index=False)
+        features.to_csv(staging / "meter_features.csv", index=False)
+        evidence = _promotion_evidence(
+            ranking, future.merge(cutoff_features[["meter_id", "category"]], on="meter_id"),
+            scores, evaluation, args.cutoff, args.inspection_capacity, args.compare_champion, provenance,
+        )
+        report["promotion_evidence"] = evidence
+        mlflow.set_tags({
+            "git_commit": provenance["code_commit"] or "",
+            "git_dirty": str(provenance["git_dirty"]).lower(),
+            "data_version": evidence["candidate"]["data_version"],
+            "eval_split": evidence["candidate"]["eval_split"],
+            "stage": "blend",
+        })
         queue = ranking[["meter_id", "blend" if "blend" in ranking else "unsupervised_score"]]
         queue = queue.rename(columns={queue.columns[1]: "score"}).sort_values(
             ["score", "meter_id"], ascending=[False, True]
@@ -495,6 +591,7 @@ def main() -> None:
     parser.add_argument("--legacy-labels", type=Path)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--tracking-uri", default=os.getenv("MLFLOW_TRACKING_URI"))
+    parser.add_argument("--compare-champion", help="Registered champion version for a paired comparison")
     parser.add_argument("--previous-report", type=Path)
     parser.add_argument("--min-new-labels", type=int, default=20)
     parser.add_argument("--min-new-confirmed", type=int, default=5)
