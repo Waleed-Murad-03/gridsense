@@ -204,9 +204,7 @@ describe("AnomalyInbox", () => {
       name: "M000001 · household · F01",
     })).toBeInTheDocument();
     expect(screen.getByText("Model version ranker-v2")).toBeInTheDocument();
-    expect(screen.getByLabelText("Model information")).toHaveTextContent(
-      "Run run-2026-12-05",
-    );
+    expect(screen.getByLabelText("Model information")).not.toHaveTextContent("run-2026-12-05");
     expect(screen.getAllByText("0.94").length).toBeGreaterThan(0);
     const firstRow = screen.getByRole("row", { name: /M000001/ });
     expect(within(firstRow).getByText("Longest near-zero streak")).toBeInTheDocument();
@@ -367,18 +365,27 @@ describe("AnomalyInbox", () => {
     expect(within(screen.getByRole("row", { name: /M000036/ })).getByText("45")).toBeInTheDocument();
   });
 
-  it("loads the selected meter's own detail when a row is chosen", async () => {
+  it("loads the selected meter's details from a row cell or the keyboard", async () => {
     mockApi();
     renderInbox();
     await screen.findByRole("heading", {
       name: "M000001 · household · F01",
     });
 
-    await userEvent.click(screen.getByRole("button", { name: "M000007" }));
+    const row = screen.getByRole("row", { name: /M000007/ });
+    await userEvent.click(within(row).getByRole("cell", { name: "commercial" }));
 
     expect(await screen.findByRole("heading", {
       name: "M000007 · commercial · F07",
     })).toBeInTheDocument();
+
+    const firstMeter = screen.getByRole("button", { name: "M000001" });
+    firstMeter.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", {
+      name: "M000001 · household · F01",
+    })).toBeInTheDocument();
+    expect(firstMeter).toHaveAttribute("aria-pressed", "true");
   });
 
   it("validates top-K as an integer from 1 through 200", async () => {

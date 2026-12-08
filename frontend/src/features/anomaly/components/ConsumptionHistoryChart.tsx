@@ -59,16 +59,16 @@ export function ConsumptionHistoryChart({ meterId }: { meterId: string }) {
           <div role="img" aria-label="Daily meter consumption and peer range">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
-                <CartesianGrid stroke="rgba(15,23,42,0.12)" vertical={false} />
-                <XAxis dataKey="day" minTickGap={24} tick={{ fill: "#5b6573", fontSize: 11 }} />
+                <CartesianGrid stroke="var(--color-esy-border)" strokeDasharray="2 4" vertical={false} />
+                <XAxis dataKey="day" minTickGap={24} tick={{ fill: "var(--color-esy-text)", fontSize: 11 }} />
                 <YAxis
-                  tick={{ fill: "#5b6573", fontSize: 11 }}
+                  tick={{ fill: "var(--color-esy-text)", fontSize: 11 }}
                   width={54}
                   label={{
                     value: "kWh/day",
                     angle: -90,
                     position: "insideLeft",
-                    fill: "#5b6573",
+                    fill: "var(--color-esy-text)",
                     fontSize: 11,
                   }}
                 />
@@ -93,8 +93,8 @@ export function ConsumptionHistoryChart({ meterId }: { meterId: string }) {
                 />
                 <Area
                   dataKey="peerRange"
-                  stroke="#1689ff"
-                  fill="#1689ff"
+                  stroke="var(--color-esy-green)"
+                  fill="var(--color-esy-green)"
                   fillOpacity={0.18}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -108,7 +108,7 @@ export function ConsumptionHistoryChart({ meterId }: { meterId: string }) {
                           { x: point.day, y: point.peerRange[0] },
                           { x: point.day, y: point.peerRange[1] },
                         ]}
-                        stroke="#1689ff"
+                        stroke="var(--color-esy-green)"
                         strokeWidth={3}
                       />
                     )
@@ -116,9 +116,9 @@ export function ConsumptionHistoryChart({ meterId }: { meterId: string }) {
                 ))}
                 <Line
                   dataKey="consumption_kwh"
-                  stroke="#ef4444"
+                  stroke="var(--color-esy-dark)"
                   strokeWidth={2}
-                  dot={{ r: 1.5, fill: "#ef4444", strokeWidth: 0 }}
+                  dot={{ r: 1.5, fill: "var(--color-esy-dark)", strokeWidth: 0 }}
                   connectNulls={false}
                   isAnimationActive={false}
                 />

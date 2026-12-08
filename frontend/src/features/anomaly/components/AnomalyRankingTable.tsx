@@ -47,6 +47,7 @@ export function AnomalyRankingTable({
               <tr
                 key={item.meter_id}
                 className={selected ? "anomaly-table-row is-selected" : "anomaly-table-row"}
+                onClick={() => onSelect(item.meter_id)}
               >
                 <td className="anomaly-rank">{item.rank ?? "—"}</td>
                 <td>
@@ -54,7 +55,6 @@ export function AnomalyRankingTable({
                     className="anomaly-meter-select"
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => onSelect(item.meter_id)}
                   >
                     {item.meter_id}
                   </button>

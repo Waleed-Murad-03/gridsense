@@ -8,7 +8,7 @@ function Passage({ text, quote }: { text: string; quote: string }) {
   if (at < 0) return <p className="whitespace-pre-line text-sm">{text}</p>;
   const end = at + quote.trim().length;
   return <p className="whitespace-pre-line text-sm">
-    {text.slice(0, at)}<mark>{text.slice(at, end)}</mark>{text.slice(end)}
+    {text.slice(0, at)}<mark className="rounded-sm bg-esy-green-light text-esy-dark">{text.slice(at, end)}</mark>{text.slice(end)}
   </p>;
 }
 
@@ -33,8 +33,8 @@ function SourceView({ number, source }: { number: number; source: Citation }) {
     }
   }
 
-  return <section aria-label={`Source ${number}`} className="mt-4 rounded-xl border border-esy-border p-4">
-    <p className="font-medium">[{number}] {source.document} · {source.title}</p>
+  return <section aria-label={`Source ${number}`} className="mt-4 rounded-xl border border-esy-border bg-esy-background p-4">
+    <p className="font-medium text-esy-dark">[{number}] {source.document} · {source.title}</p>
     <p className="text-sm">v{source.version} · effective {source.effective} · § {source.section} · p. {source.page}</p>
     <div className="mt-2"><Passage text={source.text} quote={source.snippet} /></div>
     <button type="button" className="btn-secondary mt-3" onClick={openPage}>Open PDF at page {source.page}</button>
@@ -49,7 +49,7 @@ export default function CitedAnswer({ text, citations }: { text: string; citatio
     const source = citations[n - 1];
     if (!source) return label;
     return <button type="button" aria-pressed={open === n} aria-label={`Source ${n}: ${source.document}, page ${source.page}`}
-      className="mx-0.5 rounded bg-esy-green-light px-1 text-sm font-semibold" onClick={() => setOpen(open === n ? null : n)}>
+      className="mx-0.5 rounded bg-esy-green-light px-1 text-sm font-semibold text-esy-green-dark aria-pressed:bg-esy-green-dark aria-pressed:text-white" onClick={() => setOpen(open === n ? null : n)}>
       {n}
     </button>;
   };
@@ -63,7 +63,7 @@ export default function CitedAnswer({ text, citations }: { text: string; citatio
       <p className="font-semibold">Sources</p>
       <ol className="mt-1 flex flex-wrap gap-2">{citations.map((source, i) =>
         <li key={source.chunk_id}>
-          <button type="button" className="chip" aria-pressed={open === i + 1} onClick={() => setOpen(open === i + 1 ? null : i + 1)}>
+          <button type="button" className="chip aria-pressed:border-esy-green aria-pressed:bg-esy-green-pale aria-pressed:text-esy-green-dark" aria-pressed={open === i + 1} onClick={() => setOpen(open === i + 1 ? null : i + 1)}>
             [{i + 1}] {source.document} · p. {source.page}
           </button>
         </li>)}</ol>
