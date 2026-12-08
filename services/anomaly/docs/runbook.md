@@ -66,18 +66,18 @@ meter. The test used 200 sequential authenticated requests per route after
 10 warm-ups. These measurements cover in-process ASGI requests. Platform
 will measure the gateway, network and shared database in the Compose stack.
 
-## Monthly loader integration
+## Quarterly model job
 
-After a successful monthly load, call the scheduled challenger command in
-the [README](../README.md#monthly-retraining-check). Keep the same state
-database and output directory across calls. A failed check can retry the
-same month. Check and failure records are in the state's `checks` and
-`failures` tables. A run with `status=skipped` is a successful review.
-Pass the agreed `--inspection-capacity` to each run so the supervised blend
-decision and evaluation use the same top-K operating point.
+After a successful load, call the scheduled challenger command in the
+[README](../README.md#quarterly-training-and-offline-evaluation). Keep
+the same state database and output directory across calls. Dates outside
+the four quarter-ends return `not_quarter_end`. A failed run can retry the same
+quarter using the `quarterly_checks` and `quarterly_failures` tables.
+Pass the agreed `--inspection-capacity` so blend selection and evaluation
+use the same top-K operating point.
 
-Pass `--trigger-evidence <json-file>` when Platform supplies reviewed
-measurements. Omitted sections simply do not trigger. For example:
+Pass `--trigger-evidence <json-file>` to record reviewed measurements
+alongside the quarter-end decision. They do not determine the schedule.
 
 ```json
 {
@@ -100,23 +100,16 @@ measurements. Omitted sections simply do not trigger. For example:
 }
 ```
 
-Calibrate PSI against the training months and flag expected seasonality,
-holidays and isolated outages for investigation. The PSI trigger requires a
-reviewed nonseasonal shift above 0.25 on at least two supervised features and
-at least one newly eligible label. Performance requires two consecutive,
-non-overlapping three-month windows of at least 30 completed, comparably
-selected inspections below the champion rate. Process-change IDs are
-consumed once on successful training. The same four-week cooldown applies
-to every trigger. Platform supplies the load event and these measurements.
+Calibrate PSI against the training months and identify expected seasonality,
+holidays and isolated outages before recording drift evidence. Supply
+comparable inspection windows for performance evidence.
 
-Before promotion, compare the challenger, champion, and robust peer
-baseline on identical time-aware, meter-grouped evaluation sets. The
-proposed gate requires improvement over the champion in both average
-precision and lift at the agreed capacity. For each metric use the larger
-of 0.05 absolute or one paired standard error as its margin. Also require
-the challenger to beat the robust peer baseline. Estimate uncertainty on
-the common meter groups. Verify score
-coverage against the active roster, valid scores, unique ranks, and API
-latency. Record the evidence with the MLflow run before moving the champion
-alias. The challenger command produces evidence and artifacts without
-changing the published score bundle or model alias.
+The same-run offline gate requires at least five scored positive and five
+scored negative holdout meters, a complete bounded ranking with unique
+ranks, and better AP than the robust peer baseline. Against an existing
+champion, the AP gain must be at least 0.02 and exceed one paired standard
+error, with at most a 10% relative recall drop in each measured category.
+The scheduled command logs the verdict and registers the challenger.
+Use `py -m src.registry promote` to apply a passing verdict after checking
+the current champion. To require additional shadow evidence for a specific
+experiment, pass `--shadow-db` explicitly to promotion.

@@ -16,6 +16,8 @@ def passes_gate(challenger_metrics, champion_metrics, baseline_metrics):
     candidate = challenger_metrics
     reference = champion_metrics
     reasons = []
+    if candidate.get("sufficient_holdout") is False:
+        reasons.append("Quarterly evidence requires at least five confirmed and five negative scored holdout meters.")
     ap = candidate.get("average_precision")
     baseline = baseline_metrics.get("average_precision")
     if not (_number(ap) and _number(baseline) and ap > baseline):

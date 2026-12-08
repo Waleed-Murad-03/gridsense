@@ -35,7 +35,7 @@ from evaluate import inspection_review_status
 from features import IST, build_features
 from models import fit_inspection_models, fit_unsupervised_models
 from monthly_readings import reading_files
-from retraining_schedule import label_trigger, other_triggers, run_monthly
+from retraining_schedule import is_quarter_end, label_trigger, other_triggers, run_quarterly
 from temporal_blend import BlendFold, CHALLENGER_K_VALUES, DEFAULT_INSPECTION_CAPACITY, select_temporal_blend
 from train import _read_inputs, score_meters
 
@@ -336,7 +336,7 @@ def run_candidate(
     settings: Settings,
     *,
     previous_check: dict | None = None,
-    monthly_check: str | None = None,
+    quarterly_check: str | None = None,
 ) -> dict[str, Any]:
     if args.min_new_labels < 1 or args.min_new_confirmed < 1:
         raise ValueError("new label and confirmed thresholds must be positive")
@@ -378,7 +378,7 @@ def run_candidate(
     if previous_report:
         previous = json.loads(previous_report.read_text(encoding="utf-8"))
         previous_ids = set(previous["training_inspection_ids"])
-    elif monthly_check:
+    elif quarterly_check:
         previous_ids = set(candidate.loc[candidate["source"].eq("legacy_csv"), "inspection_id"])
     evidence = json.loads(args.trigger_evidence.read_text(encoding="utf-8")) if args.trigger_evidence else {}
     completed_changes = set((previous_check or previous).get("completed_process_changes", []))
@@ -391,10 +391,11 @@ def run_candidate(
     def triggers(rows):
         new = rows.loc[~rows["inspection_id"].isin(previous_ids or set())]
         count, confirmed = len(new), int(new["label"].eq(1).sum())
-        reasons = other_triggers(evidence, args.as_of, count) if monthly_check else []
+        reasons = ["quarter_end"] if quarterly_check else []
+        reasons.extend(other_triggers(evidence, args.as_of, count))
         if label_trigger(count, confirmed, args.min_new_labels, args.min_new_confirmed):
             reasons.append("new_inspection_labels")
-        if not monthly_check and previous_ids is None:
+        if not quarterly_check and previous_ids is None:
             reasons.append("manual_run")
         return reasons, {"new_labels": count, "new_confirmed": confirmed}
 
@@ -404,9 +405,10 @@ def run_candidate(
     training = point_in_time_rows(candidate, snapshot, first_day)
     if training.empty:
         training = candidate.iloc[:0]
+    excluded_without_snapshot = len(candidate) - len(training)
     ids = set(training["inspection_id"]) if not training.empty else set()
     reasons, counts = triggers(training)
-    if not reasons or (monthly_check and not _can_fit(training)):
+    if not reasons:
         return {"status": "skipped", "reason": "insufficient_eligible_training_data", **counts}
     if "process_change" in reasons:
         completed_changes.add(change_id)
@@ -420,9 +422,17 @@ def run_candidate(
             raise ValueError("choose an evaluation cutoff on or after the champion training date")
 
     past_training = training.loc[training["inspection_id"].isin(past["inspection_id"])]
-    folds = _rolling_folds(candidate, training, snapshot, args.as_of)
-    selection = select_temporal_blend(folds, args.as_of, inspection_capacity=args.inspection_capacity)
-    forward_selection = select_temporal_blend(folds, args.cutoff, inspection_capacity=args.inspection_capacity)
+    if quarterly_check:
+        folds = _rolling_folds(past, past_training, snapshot, args.cutoff)
+        selection = forward_selection = select_temporal_blend(
+            folds, args.cutoff, inspection_capacity=args.inspection_capacity,
+        )
+        training = past_training
+        ids = set(training["inspection_id"])
+    else:
+        folds = _rolling_folds(candidate, training, snapshot, args.as_of)
+        selection = select_temporal_blend(folds, args.as_of, inspection_capacity=args.inspection_capacity)
+        forward_selection = select_temporal_blend(folds, args.cutoff, inspection_capacity=args.inspection_capacity)
     cutoff_features = snapshot(args.cutoff)
     unsupervised, supervised, eval_models = _fit_at(
         cutoff_features, past_training, forward_selection["selected_weight"]
@@ -500,7 +510,7 @@ def run_candidate(
             "training_inspection_ids": sorted(ids),
             "training_meters": training["meter_id"].nunique(),
             "training_inspections": len(training),
-            "excluded_without_snapshot": len(candidate) - len(training),
+            "excluded_without_snapshot": excluded_without_snapshot,
             "supervised_trained": bool(models["supervised"]),
             "supervised_weight": models["weight"],
             "scoring_as_of": args.as_of.isoformat(),
@@ -510,8 +520,8 @@ def run_candidate(
             "blend_selection": selection,
             "forward_holdout_blend_selection": forward_selection,
             "triggers": reasons,
-            "monthly_check": monthly_check,
-            "schedule_state": str(args.schedule_state.resolve()) if monthly_check else None,
+            "quarterly_check": quarterly_check,
+            "schedule_state": str(args.schedule_state.resolve()) if quarterly_check else None,
             "finished_at": finished_at,
             "completed_process_changes": sorted(completed_changes),
             "provenance": provenance,
@@ -547,13 +557,24 @@ def run_candidate(
             ranking, future.merge(cutoff_features[["meter_id", "category"]], on="meter_id"),
             scores, evaluation, args.cutoff, args.inspection_capacity, args.compare_champion, provenance,
         )
+        if quarterly_check:
+            confirmed = evaluation["confirmed_meters"]
+            evidence["candidate"]["sufficient_holdout"] = (
+                confirmed >= 5 and evaluation["inspected_meters"] - confirmed >= 5
+                and evaluation["unscored_inspected_meters"] == 0
+            )
         report["promotion_evidence"] = evidence
+        from src.gate import passes_gate
+
+        passed, gate_reasons = passes_gate(evidence["candidate"], evidence["champion"], evidence["baseline"])
+        report["offline_gate"] = {"passed": passed, "reasons": gate_reasons}
         mlflow.set_tags({
             "git_commit": provenance["code_commit"] or "",
             "git_dirty": str(provenance["git_dirty"]).lower(),
             "data_version": evidence["candidate"]["data_version"],
             "eval_split": evidence["candidate"]["eval_split"],
             "stage": "blend",
+            "offline_gate_result": "pass" if passed else "fail",
         })
         queue = ranking[["meter_id", "blend" if "blend" in ranking else "unsupervised_score"]]
         queue = queue.rename(columns={queue.columns[1]: "score"}).sort_values(
@@ -585,6 +606,7 @@ def run_candidate(
     return {
         "status": report["status"], "output": str(output.resolve()), "run_id": run_id,
         "finished_at": finished_at, "triggers": reasons,
+        "offline_gate": report["offline_gate"],
         "completed_process_changes": sorted(completed_changes), **counts,
     }
 
@@ -600,7 +622,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--tracking-uri", default=os.getenv("MLFLOW_TRACKING_URI"))
     parser.add_argument("--compare-champion", help="Registered champion version for a paired comparison")
-    parser.add_argument("--shadow-db", type=Path, help="Register completed runs and enroll a pinned shadow pair")
+    parser.add_argument("--register", action="store_true", help="Register a manual run as challenger")
     parser.add_argument("--previous-report", type=Path)
     parser.add_argument("--min-new-labels", type=int, default=20)
     parser.add_argument("--min-new-confirmed", type=int, default=5)
@@ -613,62 +635,42 @@ def main() -> None:
     if not 1 <= args.inspection_capacity <= 200:
         parser.error("--inspection-capacity must be between 1 and 200")
     if args.scheduled and args.as_of is None:
-        parser.error("--scheduled requires the completed monthly load date in --as-of")
+        parser.error("--scheduled requires the completed load date in --as-of")
     if args.trigger_evidence and not args.scheduled:
         parser.error("--trigger-evidence is for a scheduled check")
     args.as_of = args.as_of or date.fromisoformat(AS_OF)
-    args.schedule_state = args.schedule_state or args.output_dir / "monthly-checks.sqlite3"
+    args.schedule_state = args.schedule_state or args.output_dir / "quarterly-checks.sqlite3"
+    if args.scheduled and not is_quarter_end(args.as_of):
+        print(json.dumps({"status": "skipped", "reason": "not_quarter_end", "as_of": args.as_of.isoformat()}))
+        return
     settings = Settings.from_env()
-    shadow_client = None
-    if args.shadow_db:
+    registry_client = None
+    if args.scheduled or args.register:
         from src.registry import CHAMPION, alias, connect, training_report
 
-        shadow_client = connect(args.tracking_uri)
-        champion = alias(shadow_client, CHAMPION)
+        registry_client = connect(args.tracking_uri)
+        champion = alias(registry_client, CHAMPION)
         if champion and args.compare_champion is None:
             args.compare_champion = str(champion.version)
         if args.compare_champion and args.cutoff is None:
-            args.cutoff = date.fromisoformat(training_report(shadow_client, args.compare_champion)["scoring_as_of"])
-    args.cutoff = args.cutoff or TEMPORAL_HOLDOUT_CUTOFF
+            args.cutoff = date.fromisoformat(training_report(registry_client, args.compare_champion)["scoring_as_of"])
+    default_cutoff = date(args.as_of.year, args.as_of.month - 2, 1) - timedelta(days=1) if args.scheduled else TEMPORAL_HOLDOUT_CUTOFF
+    args.cutoff = args.cutoff or default_cutoff
     if args.legacy_labels is None and os.getenv("ANOMALY_LEGACY_INSPECTIONS_CSV"):
         args.legacy_labels = settings.legacy_inspections_csv_path
     if args.scheduled:
-        previous_finished_at = None
-        if args.previous_report is not None:
-            previous = json.loads(args.previous_report.read_text(encoding="utf-8"))
-            if previous.get("finished_at"):
-                previous_finished_at = datetime.fromisoformat(previous["finished_at"])
-        result = run_monthly(
+        result = run_quarterly(
             args.as_of, args.schedule_state, args.output_dir,
-            lambda last, month: run_candidate(args, settings, previous_check=last, monthly_check=month),
-            previous_finished_at=previous_finished_at,
+            lambda last, quarter: run_candidate(args, settings, previous_check=last, quarterly_check=quarter),
         )
     else:
         result = run_candidate(args, settings)
     completed = result.get("previous_check", result)
-    same_month = not args.scheduled or completed.get("month") == args.as_of.strftime("%Y-%m")
-    if shadow_client and same_month and completed.get("status") == "candidate_ready":
-        from src.registry import CHAMPION, MODEL, alias, register_challenger
-        from src.shadow import IST as SHADOW_IST, active_period, cancel, start
+    same_quarter = not args.scheduled or completed.get("quarter") == result.get("quarter")
+    if registry_client and same_quarter and completed.get("status") == "candidate_ready":
+        from src.registry import register_challenger
 
-        today = datetime.now(SHADOW_IST).date()
-        pinned = active_period(args.shadow_db, today)
-        active = alias(shadow_client, CHAMPION)
-        if pinned and (active is None or pinned["champion"] != str(active.version)):
-            cancel(args.shadow_db, pinned, "The serving champion changed during the period.")
-            pinned = None
-        version = register_challenger(shadow_client, completed["run_id"], activate=pinned is None)
-        result["registered_version"] = str(version)
-        if active:
-            registered = shadow_client.get_model_version(MODEL, str(version))
-            if str(active.version) == str(version) or registered.tags.get("rolled_back_at"):
-                print(json.dumps(result, indent=2))
-                return
-            if pinned is None:
-                pinned = start(args.shadow_db, str(active.version), str(version), args.inspection_capacity, today)
-            shadow_client.set_registered_model_tag(MODEL, "shadow_policy", "required")
-            shadow_client.set_model_version_tag(MODEL, version, "shadow_required", "true")
-            result["shadow_period"] = pinned
+        result["registered_version"] = str(register_challenger(registry_client, completed["run_id"]))
     print(json.dumps(result, indent=2))
 
 

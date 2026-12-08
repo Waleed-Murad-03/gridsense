@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from retraining_schedule import label_trigger, other_triggers, run_monthly
+from retraining_schedule import label_trigger, other_triggers, run_quarterly
 
 
 def _utc(day):
@@ -16,33 +16,34 @@ def test_label_growth_requires_both_thresholds():
     assert label_trigger(20, 5)
 
 
-def test_monthly_completion_is_idempotent_and_late_training_enforces_cooldown(tmp_path):
+def test_quarterly_completion_is_idempotent_and_other_months_skip(tmp_path):
     calls = []
 
-    def build(last, month):
-        calls.append((last, month))
-        return {"status": "candidate_ready", "finished_at": "2025-02-15T00:00:00+00:00"}
+    def build(last, quarter):
+        calls.append((last, quarter))
+        return {"status": "candidate_ready", "finished_at": "2025-07-15T00:00:00+00:00"}
 
     state = tmp_path / "checks.sqlite3"
-    assert run_monthly(date(2025, 1, 31), state, tmp_path, build, _utc("2025-02-15"))["status"] == "candidate_ready"
-    assert run_monthly(date(2025, 1, 31), state, tmp_path, build, _utc("2025-02-16"))["status"] == "already_checked"
-    result = run_monthly(date(2025, 2, 28), state, tmp_path, build, _utc("2025-03-01"))
-    assert result["reason"] == "cooldown"
-    assert len(calls) == 1
+    assert run_quarterly(date(2025, 1, 31), state, tmp_path, build)["reason"] == "not_quarter_end"
+    assert run_quarterly(date(2025, 3, 30), state, tmp_path, build)["reason"] == "not_quarter_end"
+    assert run_quarterly(date(2025, 3, 31), state, tmp_path, build, _utc("2025-07-15"))["status"] == "candidate_ready"
+    assert run_quarterly(date(2025, 3, 31), state, tmp_path, build, _utc("2025-07-15"))["status"] == "already_checked"
+    assert run_quarterly(date(2025, 6, 30), state, tmp_path, build, _utc("2025-07-16"))["status"] == "candidate_ready"
+    assert [quarter for _, quarter in calls] == ["2025-Q1", "2025-Q2"]
 
 
-def test_failed_check_can_retry_the_same_month(tmp_path):
+def test_failed_check_can_retry_the_same_quarter(tmp_path):
     state = tmp_path / "checks.sqlite3"
-    month = date(2025, 1, 31)
+    quarter_end = date(2025, 3, 31)
 
     def fail(*_):
         raise RuntimeError("temporary failure")
 
     with pytest.raises(RuntimeError, match="temporary"):
-        run_monthly(month, state, tmp_path, fail)
-    reviewed = run_monthly(month, state, tmp_path, lambda *_: {"status": "skipped", "reason": "no_trigger"})
-    assert reviewed["reason"] == "no_trigger"
-    assert run_monthly(month, state, tmp_path, fail)["status"] == "already_checked"
+        run_quarterly(quarter_end, state, tmp_path, fail)
+    reviewed = run_quarterly(quarter_end, state, tmp_path, lambda *_: {"status": "candidate_ready"})
+    assert reviewed["status"] == "candidate_ready"
+    assert run_quarterly(quarter_end, state, tmp_path, fail)["status"] == "already_checked"
 
 
 def test_second_worker_cannot_run_during_training(tmp_path):
@@ -50,7 +51,7 @@ def test_second_worker_cannot_run_during_training(tmp_path):
     first = sqlite3.connect(state)
     try:
         first.execute("BEGIN IMMEDIATE")
-        result = run_monthly(date(2025, 1, 31), state, tmp_path, lambda *_: pytest.fail("ran concurrently"))
+        result = run_quarterly(date(2025, 3, 31), state, tmp_path, lambda *_: pytest.fail("ran concurrently"))
         assert result["status"] == "in_progress"
     finally:
         first.close()

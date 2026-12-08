@@ -327,8 +327,6 @@ def main():
             if not champion or not challenger:
                 raise ValueError("initialize the champion and register a challenger first")
             result = start(args.db, str(champion.version), str(challenger.version), args.capacity, now.astimezone(IST).date())
-            client.set_registered_model_tag(MODEL, "shadow_policy", "required")
-            client.set_model_version_tag(MODEL, challenger.version, "shadow_required", "true")
         elif args.action == "score":
             pinned = period(args.db)
             active = alias(client, CHAMPION)
