@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -329,6 +330,8 @@ def test_default_app_loads_csv_once_at_startup(tmp_path):
     app.dependency_overrides[current_user] = lambda: User(
         username="startup-test-operator", role="operator"
     )
+    report = scores_path.with_name("report.json")
+    report.write_text(json.dumps({"run_id": "run-1", "scoring_as_of": "2024-09-30"}), encoding="utf-8")
 
     with TestClient(app) as client:
         assert client.get("/ready").json() == {"status": "ready"}
@@ -339,9 +342,22 @@ def test_default_app_loads_csv_once_at_startup(tmp_path):
         first_repository = app.state.score_repository
         before = client.get("/api/v1/anomalies?top_k=1")
         scores_path.write_text("invalid after startup", encoding="utf-8")
+        report.write_text(json.dumps({"run_id": "run-2", "scoring_as_of": "2024-12-31"}), encoding="utf-8")
         after = client.get("/api/v1/anomalies?top_k=1")
         assert app.state.score_repository is first_repository
         assert before.json()["items"][0]["score"] == after.json()["items"][0]["score"]
+        assert before.json()["readings_through"] == after.json()["readings_through"] == "2024-09-30"
+
+
+def test_csv_does_not_use_cutoff_from_another_run(tmp_path):
+    scores_path, meters_path, flags_path = write_inputs(tmp_path)
+    scores_path.with_name("report.json").write_text(
+        json.dumps({"run_id": "run-2", "scoring_as_of": "2024-12-31"}),
+        encoding="utf-8",
+    )
+    repository = CsvScoreRepository(scores_path, meters_path, flags_path)
+    assert repository.readings_through is None
+    assert len(repository.list_scores(None, 2, None)) == 2
 
 
 def test_startup_data_error_uses_shared_error_envelope(tmp_path):

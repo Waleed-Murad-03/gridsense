@@ -16,6 +16,7 @@ export interface AnomalyItem {
 export interface AnomalyList {
   items: Array<AnomalyItem>;
   model_version?: string;
+  readings_through?: string;
 }
 
 export interface AnomalyDetail {

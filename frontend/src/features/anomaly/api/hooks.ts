@@ -31,10 +31,12 @@ export function useAnomalies(
   feederId: string | null,
   topK: number,
   sinceDate = "",
+  enabled = true,
 ) {
   return useQuery({
     queryKey: anomalyKeys.list(feederId, topK, sinceDate),
     queryFn: ({ signal }) => getAnomalies(feederId, topK, sinceDate, signal),
+    enabled,
     retry,
     staleTime: 30_000,
     refetchOnWindowFocus: false,

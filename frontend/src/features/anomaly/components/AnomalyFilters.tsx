@@ -65,7 +65,7 @@ export function AnomalyFilters({
           onChange={(event) => onSinceDateChange(event.target.value)}
         />
         <span id="since-help" className="anomaly-field-hint">
-          Filters score runs generated on or after this IST date.
+          Uses the date the ranking was generated.
         </span>
       </label>
     </div>

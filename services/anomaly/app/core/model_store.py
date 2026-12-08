@@ -25,6 +25,7 @@ def load_champion(settings):
         paths = {item.path for item in client.list_artifacts(run_id)}
         scores = client.download_artifacts(run_id, "candidate_scores.csv")
         flags = client.download_artifacts(run_id, "no_consumption_flags.csv") if "no_consumption_flags.csv" in paths else None
+        report = client.download_artifacts(run_id, "report.json") if "report.json" in paths else None
         history = (
             Path(client.download_artifacts(run_id, "daily_meter_history.csv.gz"))
             if "daily_meter_history.csv.gz" in paths else settings.history_csv_path
@@ -32,6 +33,7 @@ def load_champion(settings):
         repository = CsvScoreRepository(
             scores, settings.meter_csv_path, flags,
             registry_version=f"{REGISTERED_MODEL_NAME}/{version.version}",
+            report_path=report,
         )
     except (MlflowException, KeyError, OSError) as error:
         raise ScoreRepositoryLoadError("the registered Anomaly champion could not be loaded") from error

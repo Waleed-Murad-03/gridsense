@@ -9,6 +9,8 @@ import { logIn } from "../../shared/test/session";
 import { AnomalyInbox } from "./AnomalyInbox";
 import type { AnomalyItem, FeedbackRequest, FeedbackStatus, InspectionOutcome, MeterHistoryDay } from "./types";
 
+const SCORED_AT = "2026-12-06T19:05:39Z";
+
 const ITEMS = [
   {
     meter_id: "M000001",
@@ -19,6 +21,7 @@ const ITEMS = [
     reasons: ["zero_streak_max", "peer_z"],
     model_version: "ranker-v2",
     run_id: "run-2026-12-05",
+    scored_at: SCORED_AT,
   },
   {
     meter_id: "M000007",
@@ -29,6 +32,7 @@ const ITEMS = [
     reasons: ["load_factor"],
     model_version: "ranker-v2",
     run_id: "run-2026-12-05",
+    scored_at: SCORED_AT,
   },
 ];
 
@@ -68,6 +72,7 @@ function renderInbox() {
 function mockApi(options: {
   items?: (typeof ITEMS[number] & Pick<AnomalyItem, "selection_method">)[];
   listError?: boolean;
+  readingsThrough?: string;
   postCreated?: boolean;
   postResponse?: () => Promise<Response>;
   history?: MeterHistoryDay[];
@@ -110,10 +115,15 @@ function mockApi(options: {
           );
         }
         const topK = Number(url.searchParams.get("top_k"));
+        const since = url.searchParams.get("since");
         const allItems = options.items ?? ITEMS;
+        const matchingItems = since
+          ? allItems.filter((item) => Date.parse(item.scored_at) >= Date.parse(since))
+          : allItems;
         return jsonResponse({
-          items: allItems.slice(0, topK),
+          items: matchingItems.slice(0, topK),
           model_version: "ranker-v2",
+          readings_through: options.readingsThrough,
         });
       }
 
@@ -202,7 +212,7 @@ describe("AnomalyInbox", () => {
     expect(within(firstRow).getByText("Longest near-zero streak")).toBeInTheDocument();
     expect(screen.getByText("peer z", { selector: "dt" })).toBeInTheDocument();
     expect(await screen.findByText("No historical readings are available for this meter.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Scored since (IST)")).toBeEnabled();
+    expect(screen.getByText("Readings through unavailable")).toBeInTheDocument();
     expect(await within(firstRow).findByText("No saved feedback")).toBeInTheDocument();
   });
 
@@ -217,7 +227,7 @@ describe("AnomalyInbox", () => {
     expect(screen.queryByRole("button", { name: "Access denied" })).not.toBeInTheDocument();
   });
 
-  it("filters by feeder, top-K, and the selected IST score date", async () => {
+  it("filters by feeder and top K", async () => {
     const calls = mockApi();
     renderInbox();
     await screen.findByRole("heading", { name: "M000001 · household · F01" });
@@ -236,13 +246,46 @@ describe("AnomalyInbox", () => {
       expect(calls.lists).toContain("/anomaly-api/api/v1/anomalies?top_k=1&selection=inspection_queue"),
     );
     expect(screen.getByText(/With Top K below 20/)).toBeInTheDocument();
-    const sinceDate = screen.getByLabelText("Scored since (IST)");
-    await userEvent.type(sinceDate, "2024-09-01");
-    await waitFor(() =>
-      expect(calls.lists).toContain(
-        "/anomaly-api/api/v1/anomalies?top_k=1&selection=inspection_queue&since=2024-09-01T00%3A00%3A00%2B05%3A30",
-      ),
-    );
+  });
+
+  it("restores the selected feeder, Top K, and scoring date before fetching on reload", async () => {
+    window.history.replaceState(null, "", "/anomalies?ref=demo#queue");
+    const calls = mockApi();
+    const inbox = renderInbox();
+    await screen.findByRole("row", { name: /M000001/ });
+
+    await userEvent.selectOptions(screen.getByLabelText("Feeder"), "F07");
+    fireEvent.change(screen.getByLabelText("Top K (inspection capacity)"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Scored since (IST)"), { target: { value: "2026-12-07" } });
+    const filteredRequest = "/anomaly-api/api/v1/anomalies?top_k=12&selection=inspection_queue&since=2026-12-07T00%3A00%3A00%2B05%3A30";
+    await waitFor(() => expect(calls.lists).toContain(filteredRequest));
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+      ref: "demo", feeder: "F07", top_k: "12", since: "2026-12-07",
+    });
+    expect(window.location.hash).toBe("#queue");
+
+    inbox.unmount();
+    calls.lists.length = 0;
+    renderInbox();
+
+    expect(screen.getByLabelText("Feeder")).toHaveValue("F07");
+    expect(screen.getByLabelText("Top K (inspection capacity)")).toHaveValue(12);
+    expect(screen.getByLabelText("Scored since (IST)")).toHaveValue("2026-12-07");
+    expect(await screen.findByRole("row", { name: /M000007/ })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /M000001/ })).not.toBeInTheDocument();
+    expect(calls.lists).toEqual([filteredRequest]);
+  });
+
+  it("uses the default filters when the URL contains invalid values", async () => {
+    window.history.replaceState(null, "", "/anomalies?feeder=F00&top_k=201&since=2026-02-30");
+    const calls = mockApi();
+    renderInbox();
+
+    expect(screen.getByLabelText("Feeder")).toHaveValue("");
+    expect(screen.getByLabelText("Top K (inspection capacity)")).toHaveValue(40);
+    expect(screen.getByLabelText("Scored since (IST)")).toHaveValue("");
+    expect(await screen.findByRole("row", { name: /M000001/ })).toBeInTheDocument();
+    expect(calls.lists).toEqual(["/anomaly-api/api/v1/anomalies?top_k=40&selection=inspection_queue"]);
   });
 
   it("filters within the returned inspection queue without drawing another sample", async () => {
@@ -270,6 +313,43 @@ describe("AnomalyInbox", () => {
       "/anomaly-api/api/v1/anomalies?top_k=40&selection=inspection_queue",
       "/anomaly-api/api/v1/anomalies?top_k=3&selection=inspection_queue",
     ]);
+  });
+
+  it.each([["2024-09-30", "30 Sept 2024"], ["2024-12-31", "31 Dec 2024"]])(
+    "shows the published readings cutoff %s and generation time as read-only dates",
+    async (readingsThrough, label) => {
+      mockApi({ readingsThrough });
+      renderInbox();
+
+      const cutoff = await screen.findByText(label);
+      const generationTime = screen.getByText(/7 Dec 2026/);
+      const meta = screen.getByLabelText("Model information");
+      expect(meta).toHaveTextContent("Readings through");
+      expect(meta).toHaveTextContent("Scores generated");
+      expect(cutoff).toHaveAttribute("datetime", readingsThrough);
+      expect(generationTime).toHaveAttribute("datetime", SCORED_AT);
+      expect(screen.getByLabelText("Scored since (IST)")).toBeEnabled();
+    },
+  );
+
+  it("filters the queue by IST scoring date while keeping both published dates visible", async () => {
+    const calls = mockApi({ readingsThrough: "2024-09-30" });
+    renderInbox();
+    expect(await screen.findByRole("row", { name: /M000001/ })).toBeInTheDocument();
+    const since = screen.getByLabelText("Scored since (IST)");
+
+    fireEvent.change(since, { target: { value: "2026-12-07" } });
+    await waitFor(() => expect(calls.lists.some((url) => url.includes("since=2026-12-07T00%3A00%3A00%2B05%3A30"))).toBe(true));
+    expect(await screen.findByRole("row", { name: /M000001/ })).toBeInTheDocument();
+
+    fireEvent.change(since, { target: { value: "2026-12-08" } });
+    expect(await screen.findByText(/no scores generated on or after 2026-12-08 IST/)).toBeInTheDocument();
+    expect(screen.getByText("30 Sept 2024")).toHaveAttribute("datetime", "2024-09-30");
+    expect(await screen.findByText(/7 Dec 2026/)).toHaveAttribute("datetime", SCORED_AT);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    fireEvent.change(since, { target: { value: "" } });
+    expect(await screen.findByRole("row", { name: /M000001/ })).toBeInTheDocument();
   });
 
   it("shows ranked picks and marks the five random audit rows without changing their ranks", async () => {

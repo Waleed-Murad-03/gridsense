@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import "./AnomalyInbox.css";
 import {
@@ -19,6 +19,8 @@ import { MeterDetailPanel } from "./components/MeterDetailPanel";
 import type { AnomalyItem } from "./types";
 
 const EMPTY_ITEMS: AnomalyItem[] = [];
+const DEFAULT_TOP_K = 40;
+const readingsDateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const FEEDERS = [
   "F01",
   "F02",
@@ -40,6 +42,19 @@ function validTopK(value: string) {
   return Number.isSafeInteger(number) && number >= 1 && number <= 200;
 }
 
+function readInboxFilters() {
+  const params = new URLSearchParams(window.location.search);
+  const feeder = params.get("feeder") ?? "";
+  const topK = params.get("top_k") ?? "";
+  const since = params.get("since") ?? "";
+  const day = new Date(`${since}T00:00:00Z`);
+  return {
+    feederId: FEEDERS.includes(feeder) ? feeder : "",
+    topK: validTopK(topK) ? Number(topK) : DEFAULT_TOP_K,
+    sinceDate: !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === since ? since : "",
+  };
+}
+
 function formatScoredAt(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -52,14 +67,27 @@ function formatScoredAt(value: string) {
 }
 
 export function AnomalyInbox() {
-  const [feederId, setFeederId] = useState("");
-  const [topKInput, setTopKInput] = useState("40");
-  const [topK, setTopK] = useState(40);
-  const [sinceDate, setSinceDate] = useState("");
+  const [{ feederId, topK, sinceDate }, setFilters] = useState(readInboxFilters);
+  const [topKInput, setTopKInput] = useState(() => String(topK));
   const [selectedMeterId, setSelectedMeterId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const filters = { feeder: feederId, top_k: topK === DEFAULT_TOP_K ? "" : String(topK), since: sinceDate };
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.search !== window.location.search) {
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [feederId, topK, sinceDate]);
+
   const rankingsQuery = useAnomalies(null, topK, sinceDate);
   const modelInfoQuery = useAnomalyModelInfo();
   const globalItems = rankingsQuery.data?.items ?? EMPTY_ITEMS;
+  const runExcludedByDate = Boolean(sinceDate) && rankingsQuery.isSuccess && globalItems.length === 0;
+  const currentRunQuery = useAnomalies(null, 1, "", runExcludedByDate);
   const feedbackQuery = useFeedbackStatuses(globalItems.map((item) => item.meter_id).sort());
   const feedbackByMeter = new Map(feedbackQuery.data?.items.map((entry) => [entry.meter_id, entry]));
   const missingFeedbackLabel = feedbackQuery.isError
@@ -83,12 +111,14 @@ export function AnomalyInbox() {
     rankingsQuery.data?.model_version ??
     items.find((item) => item.model_version)?.model_version ??
     modelInfoQuery.data?.model_version;
-  const runId = globalItems.find((item) => item.run_id)?.run_id;
-  const scoredAt = globalItems.find((item) => item.scored_at)?.scored_at;
+  const runItems = runExcludedByDate ? currentRunQuery.data?.items ?? EMPTY_ITEMS : globalItems;
+  const runId = runItems.find((item) => item.run_id)?.run_id;
+  const scoredAt = runItems.find((item) => item.scored_at)?.scored_at;
+  const readingsThrough = rankingsQuery.data?.readings_through;
 
   function changeTopK(value: string) {
     setTopKInput(value);
-    if (validTopK(value)) setTopK(Number(value));
+    if (validTopK(value)) setFilters((current) => ({ ...current, topK: Number(value) }));
   }
 
   return (
@@ -107,8 +137,20 @@ export function AnomalyInbox() {
             <div className="anomaly-model-meta" aria-label="Model information">
               <span>Model version {modelVersion ?? (modelInfoQuery.isPending ? "loading…" : "unavailable")}</span>
               {runId && <span>Run {runId}</span>}
-              {scoredAt && <span>Scored {formatScoredAt(scoredAt) ?? scoredAt}</span>}
-              {!scoredAt && <span>Scoring time unavailable</span>}
+              {rankingsQuery.isSuccess && (
+                <>
+                  <span>
+                    Readings through {readingsThrough
+                      ? <time dateTime={readingsThrough}>{readingsDateFormat.format(new Date(readingsThrough))}</time>
+                      : "unavailable"}
+                  </span>
+                  <span>
+                    Scores generated {scoredAt
+                      ? <time dateTime={scoredAt}>{formatScoredAt(scoredAt) ?? scoredAt}</time>
+                      : runExcludedByDate && currentRunQuery.isPending ? "loading…" : "unavailable"}
+                  </span>
+                </>
+              )}
               {modelInfoQuery.data?.stub && <span className="anomaly-stub-tag">API stub</span>}
             </div>
           </div>
@@ -118,12 +160,12 @@ export function AnomalyInbox() {
           <AnomalyFilters
             feeders={feederOptions}
             feederId={feederId}
-            onFeederChange={setFeederId}
+            onFeederChange={(value) => setFilters((current) => ({ ...current, feederId: value }))}
             topKInput={topKInput}
             onTopKChange={changeTopK}
             topKInvalid={!validTopK(topKInput)}
             sinceDate={sinceDate}
-            onSinceDateChange={setSinceDate}
+            onSinceDateChange={(value) => setFilters((current) => ({ ...current, sinceDate: value }))}
           />
           <div className="anomaly-filter-footer">
             {!validTopK(topKInput) && (
@@ -166,9 +208,11 @@ export function AnomalyInbox() {
             )}
             {rankingsQuery.isSuccess && items.length === 0 && (
               <EmptyState>
-                {feederId
-                  ? `No ${feederId} meters are in the current inspection queue.`
-                  : "No anomaly records were returned for any feeder."}
+                {runExcludedByDate
+                  ? `The current ranking has no scores generated on or after ${sinceDate} IST. Clear the date to view the current ranking.`
+                  : feederId
+                    ? `No ${feederId} meters are in the current inspection queue.`
+                    : "No anomaly records were returned for any feeder."}
               </EmptyState>
             )}
             {items.length > 0 && (

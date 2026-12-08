@@ -39,7 +39,10 @@ class AnomalyService:
                 {**item, "selection_method": "random_exploration"}
                 for item in sorted(audit, key=lambda item: item["rank"])
             ]
-        return {"items": items, "model_version": self._repository.model_version}
+        result: dict[str, Any] = {"items": items, "model_version": self._repository.model_version}
+        if self._repository.readings_through is not None:
+            result["readings_through"] = self._repository.readings_through
+        return result
 
     def get_anomaly(self, meter_id: str) -> dict[str, Any]:
         detail = self._repository.get_detail(meter_id)

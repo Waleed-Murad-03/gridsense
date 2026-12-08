@@ -472,6 +472,13 @@ def main() -> None:
             _save_csv(frame, path)
             mlflow.log_artifact(str(path), artifact_path="evaluation")
 
+        score_report = SCORES_DIR / "report.json"
+        score_report.write_text(
+            json.dumps({"run_id": model_run_id, "scoring_as_of": AS_OF}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        mlflow.log_artifact(str(score_report), artifact_path="evaluation")
+
         mlflow.log_artifact(str(Path(__file__)))
         mlflow.log_artifact(str(Path(__file__).with_name("features.py")))
         mlflow.log_artifact(str(Path(__file__).with_name("models.py")))
