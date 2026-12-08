@@ -1,6 +1,7 @@
 name: gridsense
 
 services:
+  # Shared PostgreSQL database. Creates the shared tables on first start.
   db:
     image: postgres:16
     environment:
@@ -17,6 +18,59 @@ services:
       test: ["CMD-SHELL", "pg_isready -U gridsense -d gridsense"]
       interval: 5s
       retries: 10
+
+  # Platform service: health, pipeline status (login comes later).
+  platform:
+    build: ./services/platform
+    ports:
+      - "8000:8000"
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Anomaly service (Sreedevi). Reads data from /opt/gridsense/data.
+  anomaly:
+    build: ./services/anomaly
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./data:/opt/gridsense/data:ro
+
+  # Fake Forecast, Anomaly and Knowledge APIs for the agent (until it sends tokens).
+  agent-stubs:
+    build: ./services/agent
+    command:
+      ["uvicorn", "stubs.main:app", "--host", "0.0.0.0", "--port", "8090"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://localhost:8090/docs', timeout=2).close()",
+        ]
+      interval: 15s
+      retries: 5
+
+  # Operations agent. OpenAI key comes from services/agent/.env (optional).
+  agent:
+    build: ./services/agent
+    env_file:
+      - path: ./services/agent/.env
+        required: false
+    environment:
+      AGENT_DATA_DIR: /data/raw
+      FORECAST_URL: http://agent-stubs:8090
+      ANOMALY_URL: http://agent-stubs:8090
+      KNOWLEDGE_URL: http://agent-stubs:8090
+    ports:
+      - "8004:8004"
+    volumes:
+      - ./data/raw:/data/raw:ro
+    depends_on:
+      db: { condition: service_healthy }
+      agent-stubs: { condition: service_healthy }
 
 volumes:
   pgdata:
