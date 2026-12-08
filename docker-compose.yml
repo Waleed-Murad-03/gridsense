@@ -75,5 +75,20 @@ services:
       db: { condition: service_healthy }
       agent-stubs: { condition: service_healthy }
 
+  # Knowledge assistant (Lorenzo). Without Google credentials it starts but cannot answer.
+  knowledge:
+    build: ./services/knowledge
+    environment:
+      DATABASE_URL: postgresql://gridsense:${DB_PASSWORD}@db:5432/gridsense
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GOOGLE_CREDENTIALS_JSON: ${GOOGLE_CREDENTIALS_JSON:-}
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./data/raw/documents:/opt/gridsense/data/raw/documents
+    depends_on:
+      db: { condition: service_healthy }
+
 volumes:
   pgdata:
