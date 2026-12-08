@@ -182,12 +182,12 @@ def _delete_test_rows(url):
 
 
 def _fingerprint_of_other_rows(url):
-    """Count and value sums of every row that is NOT a test row."""
+    """Count and a hash of every row that is NOT a test row, in key order (exact: float sums are not,
+    as the database may add them up in a different order each time)."""
     with job._connect(url) as conn:
-        return (conn.execute("SELECT count(*), sum(load_kw), count(load_kw), sum(is_estimated::int) FROM clean_load "
-                             "WHERE ts_start >= %s", (TEST_BEFORE,)).fetchone(),
-                conn.execute("SELECT count(*), sum(temp_c), sum(humidity_pct) FROM weather WHERE ts_start >= %s",
-                             (TEST_BEFORE,)).fetchone())
+        return tuple(conn.execute(f"SELECT count(*), md5(coalesce(string_agg(t::text, '|' ORDER BY t.{key}, t.ts_start), '')) "
+                                  f"FROM (SELECT * FROM {table} WHERE ts_start >= %s) t", (TEST_BEFORE,)).fetchone()
+                     for table, key in (("clean_load", "feeder_id"), ("weather", "zone")))
 
 
 def _test_rows(url, table):
