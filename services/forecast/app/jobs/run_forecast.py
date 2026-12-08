@@ -6,6 +6,7 @@ Run from services/forecast with the venv active:
     python -m app.jobs.run_forecast                       # forecast time = FORECAST_AS_OF (or the latest midnight)
     python -m app.jobs.run_forecast --as-of 2024-09-30T00:00+05:30
     python -m app.jobs.run_forecast --output somewhere/forecasts.csv
+    FORECAST_STORE=postgres (+ DATABASE_URL): write the shared PostgreSQL table instead of the CSV file
 
 Same model, data access and forecast code as the API (ForecastService -> forecast_with_model,
 the function behind predict_next_24h), so the stored rows equal what the API returns.
@@ -26,7 +27,7 @@ import pandas as pd
 
 from app.core.settings import Settings
 from app.repositories.forecast_data import ForecastDataRepository, ProcessedFileRepository
-from app.repositories.forecast_store import FileForecastStore, ForecastStore, UpsertResult
+from app.repositories.forecast_store import FileForecastStore, ForecastStore, PostgresForecastStore, UpsertResult
 from app.services.inference import ForecastService, MissingDataError, resolve_as_of
 
 log = logging.getLogger("forecast.batch")
@@ -54,6 +55,32 @@ class BatchResult:
 
 def default_store_path(settings: Settings) -> Path:
     return settings.data_dir / "forecasts" / "forecasts.csv"
+
+
+def make_store(settings: Settings, output: Path | None = None) -> ForecastStore:
+    """The store FORECAST_STORE asks for. postgres: needs DATABASE_URL and a reachable database
+    with the forecasts table (checked here, so a problem stops the job before any forecast)."""
+    if settings.store == "postgres":
+        if output is not None:
+            raise ValueError("--output is only for FORECAST_STORE=file")
+        if not settings.database_url:
+            raise ValueError("FORECAST_STORE=postgres needs DATABASE_URL (the shared database address), "
+                             "and it is not set")
+        store = PostgresForecastStore(settings.database_url)
+        try:
+            store.check()
+        except Exception as e:  # noqa: BLE001
+            raise ConnectionError(f"cannot use {store.describe()}: "
+                                  f"{_without(str(e).strip(), settings.database_url)}") from None
+        return store
+    return FileForecastStore(output or default_store_path(settings))
+
+
+def _without(text: str, database_url: str) -> str:
+    """Never show the password, even if a driver message contains it."""
+    from psycopg.conninfo import conninfo_to_dict
+    password = conninfo_to_dict(database_url).get("password")
+    return text.replace(database_url, "<DATABASE_URL>").replace(password, "***") if password else text
 
 
 def run_batch(forecaster: ForecastService, repository: ForecastDataRepository, store: ForecastStore,
@@ -87,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write 24 hourly forecasts per feeder to the forecasts store.")
     parser.add_argument("--as-of", help="forecast time with a time zone, e.g. 2024-09-30T00:00+05:30 "
                                         "(default: FORECAST_AS_OF, else the latest midnight with weather)")
-    parser.add_argument("--output", type=Path, help="CSV file of the store (default: data/processed/forecast/forecasts/forecasts.csv)")
+    parser.add_argument("--output", type=Path, help="CSV file of the store, FORECAST_STORE=file only (default: data/processed/forecast/forecasts/forecasts.csv)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [forecast.batch] %(message)s")
 
@@ -96,13 +123,13 @@ def main(argv: list[str] | None = None) -> int:
         forecaster = ForecastService.load(settings)
         repository = ProcessedFileRepository(settings.data_dir)
         forecast_time = resolve_as_of(args.as_of or settings.as_of, repository, forecaster)
+        store = make_store(settings, args.output)
     except Exception as e:  # noqa: BLE001 - any startup failure: report it and stop with status 2
         log.error("could not start: %s: %s", type(e).__name__, e)
         return 2
 
-    store = FileForecastStore(args.output or default_store_path(settings))
     log.info("starting: model_version=%s forecast_time=%s store=%s", forecaster.model_version,
-             forecast_time.isoformat(), store.path)
+             forecast_time.isoformat(), store.describe())
     result = run_batch(forecaster, repository, store, forecast_time)
     return 0 if result.ok else 1
 

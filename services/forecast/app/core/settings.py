@@ -11,7 +11,8 @@
 | FORECAST_ENV                   | local                                        |
 | FORECAST_MODEL_SOURCE          | folder (registry = load the "champion" alias from MLflow) |
 | MLFLOW_TRACKING_URI            | sqlite:///services/forecast/mlflow.db (the local MLflow store) |
-| DATABASE_URL  (shared team name) | empty (optional; nothing uses it yet)      |
+| DATABASE_URL  (shared team name) | empty (needed only for FORECAST_STORE=postgres) |
+| FORECAST_STORE                 | file (postgres = the batch job writes the shared forecasts table) |
 """
 import os
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ SERVICE_DIR = Path(__file__).resolve().parents[2]          # services/forecast
 REPO_DIR = SERVICE_DIR.parents[1]
 DEV_JWT_SECRET = "local-development-only-not-a-real-secret"
 MODEL_SOURCES = ("folder", "registry")
+STORES = ("file", "postgres")
 DEFAULT_TRACKING_URI = f"sqlite:///{(SERVICE_DIR / 'mlflow.db').as_posix()}"
 
 
@@ -39,7 +41,8 @@ class Settings:
     environment: str
     model_source: str = "folder"
     mlflow_tracking_uri: str = DEFAULT_TRACKING_URI
-    database_url: str | None = None          # optional, not used yet (shared team name)
+    database_url: str | None = None          # shared team name; used by FORECAST_STORE=postgres
+    store: str = "file"                      # where the batch job writes forecasts
 
     @classmethod
     def from_env(cls, env=None):
@@ -55,6 +58,7 @@ class Settings:
             model_source=(env.get("FORECAST_MODEL_SOURCE") or "folder").strip().lower(),
             mlflow_tracking_uri=env.get("MLFLOW_TRACKING_URI") or DEFAULT_TRACKING_URI,
             database_url=env.get("DATABASE_URL") or None,
+            store=(env.get("FORECAST_STORE") or "file").strip().lower(),
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise SettingsError("JWT_SECRET must be set when FORECAST_ENV is not 'local'")
@@ -63,6 +67,8 @@ class Settings:
         if settings.model_source not in MODEL_SOURCES:
             raise SettingsError(f"FORECAST_MODEL_SOURCE must be one of {', '.join(MODEL_SOURCES)}, "
                                 f"not {settings.model_source!r}")
+        if settings.store not in STORES:
+            raise SettingsError(f"FORECAST_STORE must be one of {', '.join(STORES)}, not {settings.store!r}")
         return settings
 
     @property
