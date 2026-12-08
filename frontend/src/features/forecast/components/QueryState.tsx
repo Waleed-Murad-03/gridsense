@@ -43,7 +43,7 @@ export function ErrorState({ error, what, onRetry, title }: { error: unknown; wh
         </ul>
       )}
       {api?.status === 401 && (
-        <p className="mt-1">Development: set <code>VITE_FORECAST_DEV_TOKEN</code> in <code>frontend/.env.local</code> (see the README).</p>
+        <p className="mt-1">Your sign-in is missing or has expired. Reload the page to sign in again.</p>
       )}
       {api && (
         <p className="mt-2 text-xs text-esy-text">

@@ -39,9 +39,9 @@ describe("ErrorState", () => {
     expect(alert).not.toHaveTextContent("forecaster: ok");
   });
 
-  it("explains the development token on a 401", () => {
+  it("asks to sign in again on a 401", () => {
     render(<ErrorState what="the forecast" error={new ApiError(401, "missing_token", "send a token", "rid-401")} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("VITE_FORECAST_DEV_TOKEN");
+    expect(screen.getByRole("alert")).toHaveTextContent("sign in again");
   });
 
   it("offers a working retry button when given one", async () => {

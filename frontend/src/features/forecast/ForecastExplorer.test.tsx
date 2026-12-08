@@ -24,8 +24,6 @@ function mockApi(overrides: Partial<Record<"forecast" | "summary" | "accuracy" |
     if (forecast) return (overrides.forecast ?? (() => jsonResponse(makeForecast(forecast[1]))))(url);
     return jsonResponse({ code: "not_found", message: "no route", request_id: "x" }, 404);
   }));
-  vi.stubEnv("VITE_DEV_API_TOKEN", "");
-  vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "dev.token.here");
   return calls;
 }
 
@@ -40,7 +38,6 @@ describe("ForecastExplorer", () => {
     expect(await screen.findByRole("heading", { name: "LSTM (lstm-v1)" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "F12" })).toBeInTheDocument();
     expect(await screen.findByText("Actual load, measured (solid)")).toBeInTheDocument();
-    expect(screen.getByText("Development sign-in")).toBeInTheDocument();
   });
 
   it("keeps the feeder and window in the URL and asks the API for them", async () => {
@@ -83,15 +80,6 @@ describe("ForecastExplorer", () => {
     mockApi({ forecast: () => jsonResponse({ ...makeForecast(), points: [] }) });
     renderWithClient(<ForecastExplorer />);
     expect(await screen.findByText(/returned no forecast hours/)).toBeInTheDocument();
-  });
-
-  it("warns when no development token is configured", async () => {
-    mockApi();
-    vi.stubEnv("VITE_DEV_API_TOKEN", "");
-    vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "");
-    renderWithClient(<ForecastExplorer />);
-    expect(screen.getByText("No sign-in token configured")).toBeInTheDocument();
-    await screen.findByText(PEAK_TEXT);
   });
 
   it("shows actual against forecast with a day error card", async () => {

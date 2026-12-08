@@ -41,21 +41,7 @@ export function getSession(): Session | null {
   }
 }
 
-/** Development token from .env.local (optional), used only when not logged in. */
-function devToken(): string | null {
-  const sharedToken = import.meta.env.VITE_DEV_API_TOKEN;
-  const forecastToken = import.meta.env.VITE_FORECAST_DEV_TOKEN;
-  const token =
-    typeof sharedToken === "string" && sharedToken.trim()
-      ? sharedToken
-      : forecastToken;
-  return typeof token === "string" && token.trim() ? token.trim() : null;
-}
-
-/** The token every API call sends: the login token first, else a dev token. */
+/** The token every API call sends, or null when nobody is logged in. */
 export function getAccessToken(): string | null {
-  return getSession()?.token ?? devToken();
+  return getSession()?.token ?? null;
 }
-
-export const usingDevToken = (): boolean =>
-  getSession() === null && devToken() !== null;

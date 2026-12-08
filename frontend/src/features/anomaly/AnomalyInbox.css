@@ -83,23 +83,11 @@
   padding: 18px 28px 28px;
 }
 
-.anomaly-auth-note,
 .anomaly-detail-hint {
   margin: 0;
   color: #566273;
   font-size: 12px;
   line-height: 1.55;
-}
-
-.anomaly-auth-note {
-  padding: 9px 12px;
-  border: 1px solid #d8e1ea;
-  border-radius: 8px;
-  background: #f4f8fc;
-}
-
-.anomaly-auth-note code {
-  color: #155e9d;
 }
 
 .anomaly-filters {
