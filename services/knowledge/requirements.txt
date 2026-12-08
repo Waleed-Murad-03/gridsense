@@ -1,4 +1,4 @@
-fastapi>=0.115,<1
+fastapi==0.165.2  # same as the other services; the contract test compares its generated OpenAPI
 uvicorn>=0.30,<1
 pydantic-settings>=2.6,<3
 PyMuPDF>=1.26,<2
