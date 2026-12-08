@@ -6,12 +6,12 @@ For local SQLite feedback, mount durable writable storage at
 `/opt/gridsense/services/anomaly/.local`. The service runs as a non-root
 user on port 8002. Provide `JWT_SECRET` from the deployment environment.
 The old `ANOMALY_JWT_SECRET` setting is used when `JWT_SECRET` is absent.
-Set `MLFLOW_TRACKING_URI` to the registry endpoint reachable from inside
-the container. The image starts in registry mode.
+The image starts in CSV mode. For registry serving, set `ANOMALY_MODEL_SOURCE=registry`
+and provide a reachable `MLFLOW_TRACKING_URI`.
 For a local container without shared authentication, explicitly set
 `ANOMALY_ENV=local`. Set `ANOMALY_MODEL_SOURCE=csv` for the local score files.
-`DATABASE_URL` is reserved for the Platform PostgreSQL handoff. The current
-Anomaly repositories use CSV or MLflow for scores and SQLite for feedback.
+`DATABASE_URL` selects PostgreSQL for feedback. Scores continue to use CSV
+or MLflow.
 
 | Symptom | Check |
 |---|---|
@@ -20,6 +20,26 @@ Anomaly repositories use CSV or MLflow for scores and SQLite for feedback.
 | Only history returns 503 | Generated history file, followed by an API restart |
 | 401 or 403 | Platform token signature, expiry and operator role |
 | Ranking or latency changes | `/model-info`, `/metrics`, request IDs and data freshness |
+
+## PostgreSQL feedback handoff
+
+1. Platform reviews and applies the additive
+   [inspection feedback migration](../migrations/001_inspection_feedback.sql)
+   to the target database, including existing installations. It preserves
+   historical rows and leaves unknown metadata null. Inspect duplicate
+   `(meter_id, inspected_on, inspector)` keys before resolving a failed index
+   build. The migration makes no changes to scores or reference data.
+2. After migration, pass `DATABASE_URL` to the Anomaly container. The local
+   Compose database is reachable from Anomaly via `db:5432`. Put the URL and
+   credentials in deployment settings. Export the corresponding host URL
+   when running training or evaluation outside Docker.
+3. Authenticate through Platform, save an inspection, retry it, rebuild the
+   Anomaly container, and repeat the retry. Verify the ID stays the same and
+   the label exporter includes the same row. Test the integration against a
+   disposable PostgreSQL database by providing `ANOMALY_TEST_DATABASE_URL`
+   and running `py -m pytest tests/api/test_postgres_feedback.py` from
+   `services/anomaly`. That test creates and removes a unique schema on the
+   test database.
 
 Release approved scores, flags, and history as one bundle by updating the
 configured paths and restarting. Verify readiness, serving version,

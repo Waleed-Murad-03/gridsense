@@ -107,13 +107,13 @@ def promote(client, version=None, *, shadow_db=None, shadow_start=None):
     passed, reasons = passes_gate(evidence["candidate"], evidence["champion"], evidence["baseline"])
     if shadow_db:
         from app.core.settings import Settings
-        from app.repositories.feedback_repository import SQLiteFeedbackRepository
+        from app.repositories.feedback_repository import feedback_repository_for
         from .shadow import evaluate, period
 
         pinned = period(shadow_db, shadow_start)
         if (pinned["champion"], pinned["challenger"]) != (active_version, str(candidate.version)):
             raise ValueError("shadow evidence belongs to a different model pair")
-        feedback = SQLiteFeedbackRepository(Settings.from_env().feedback_db_path).list_feedback()
+        feedback = feedback_repository_for(Settings.from_env()).list_feedback()
         checked_at = datetime.now(timezone.utc)
         shadow = evaluate(shadow_db, pinned, feedback, checked_at)
         client.log_dict(run_id, shadow, f"shadow/promotion-{checked_at.strftime('%Y%m%dT%H%M%S%fZ')}.json")

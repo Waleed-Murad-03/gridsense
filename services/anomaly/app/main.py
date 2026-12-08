@@ -14,7 +14,7 @@ from app.core.settings import Settings
 from app.repositories.feedback_repository import (
     FeedbackRepository,
     FeedbackRepositoryError,
-    SQLiteFeedbackRepository,
+    feedback_repository_for,
 )
 from app.repositories.history_repository import MeterHistoryRepository
 from app.repositories.score_repository import (
@@ -54,9 +54,7 @@ async def lifespan(app: FastAPI):
             LOGGER.error("Anomaly score data could not be loaded: %s", exc)
     if app.state.feedback_repository is None:
         try:
-            app.state.feedback_repository = SQLiteFeedbackRepository(
-                app.state.settings.feedback_db_path
-            )
+            app.state.feedback_repository = feedback_repository_for(app.state.settings)
         except FeedbackRepositoryError as exc:
             app.state.feedback_load_error = str(exc)
             LOGGER.error("Anomaly feedback storage could not be initialized: %s", exc)
