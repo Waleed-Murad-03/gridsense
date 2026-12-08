@@ -8,6 +8,8 @@ with the model version (contracts/api/forecast.yaml). Over HTTP only, against th
 import math
 from datetime import datetime, timedelta
 
+import httpx
+
 from conftest import URLS
 
 FEEDER = "F06"
@@ -37,3 +39,18 @@ def test_data_load_surfaces_in_forecast(operator):
         assert set(p) == {"target_ts", "predicted_kw"}
         kw = p["predicted_kw"]
         assert isinstance(kw, (int, float)) and math.isfinite(kw) and kw >= 0
+
+
+def test_forecast_without_a_token_is_refused():
+    response = httpx.get(f"{FORECAST}/{FEEDER}", timeout=10)
+    assert response.status_code == 401
+    assert {"code", "message", "request_id"} <= response.json().keys()  # the error envelope
+
+
+def test_summary_agrees_with_the_panel(operator):
+    points = operator.get(f"{FORECAST}/{FEEDER}", params={"horizon": 24}).json()["points"]
+    summary = operator.get(f"{FORECAST}/summary")
+    assert summary.status_code == 200, summary.text
+    items = {item["feeder_id"]: item for item in summary.json()["items"]}
+    assert sorted(items) == [f"F{i:02d}" for i in range(1, 13)]
+    assert abs(items[FEEDER]["peak_kw"] - max(p["predicted_kw"] for p in points)) <= 0.01
