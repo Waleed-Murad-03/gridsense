@@ -10,3 +10,4 @@ class ModelInfoOut(BaseModel):
     version: str
     model_version: str
     stub: bool
+    run_id: str | None = None

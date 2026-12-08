@@ -43,6 +43,7 @@ def ready(request: Request) -> StatusOut:
 @router.get(
     "/model-info",
     response_model=ModelInfoOut,
+    response_model_exclude_none=True,
     responses={503: {"description": "score data unavailable", "model": ErrorOut}},
 )
 def model_info(request: Request) -> ModelInfoOut:
@@ -59,6 +60,7 @@ def model_info(request: Request) -> ModelInfoOut:
         version=SERVICE_VERSION,
         model_version=repository.model_version,
         stub=repository.is_stub,
+        run_id=getattr(request.app.state, "registry_run_id", None),
     )
 
 

@@ -97,6 +97,8 @@ class CsvScoreRepository:
         score_csv_path: Path | str,
         meter_csv_path: Path | str,
         flags_csv_path: Path | str | None = None,
+        *,
+        registry_version: str | None = None,
     ) -> None:
         self._score_csv_path = Path(score_csv_path)
         self._meter_csv_path = Path(meter_csv_path)
@@ -109,6 +111,9 @@ class CsvScoreRepository:
         scores = self._read_csv(self._score_csv_path, "score")
         meters = self._read_csv(self._meter_csv_path, "meter metadata")
         score_rows = self._validate_scores(scores)
+        if registry_version:
+            for row in score_rows.values():
+                row["model_version"] = registry_version
         meter_rows = self._validate_meters(meters)
         flag_rows = self._load_flags()
 
