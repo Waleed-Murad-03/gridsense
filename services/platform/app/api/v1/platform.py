@@ -1,13 +1,19 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.security import require_role
 from app.schemas.platform import PipelineRun, PipelineStatus
 
 router = APIRouter(prefix="/platform", tags=["platform"])
 
 
-@router.get("/pipeline-status", response_model=PipelineStatus)
+# Only admins may see pipeline status.
+@router.get(
+    "/pipeline-status",
+    response_model=PipelineStatus,
+    dependencies=[Depends(require_role("admin"))],
+)
 def pipeline_status() -> PipelineStatus:
     # Stub: fixed example data until the real pipeline exists.
     return PipelineStatus(
