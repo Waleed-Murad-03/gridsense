@@ -27,6 +27,7 @@ class Step(BaseModel):
     ok: bool
     result: dict
     duration_ms: int
+    ts: datetime
 
 
 class Run(BaseModel):
@@ -42,6 +43,7 @@ class RunDetail(Run):
     complaint: ComplaintIn
     extraction: dict | None = None
     plan: TriagePlan | None = None
+    priority_breakdown: dict[str, float] | None = None
     steps: list[Step] = []
     escalation_reason: str | None = None
     model: str
