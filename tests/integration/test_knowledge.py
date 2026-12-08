@@ -1,7 +1,7 @@
 """Knowledge scenario (owner: Lorenzo).
 
 Brief 9.1: "a cited knowledge answer and a refusal".
-Needs a published index: docker compose run --rm knowledge python -m knowledge.ingest
+The knowledge container publishes its index on start (services/knowledge/README.md).
 """
 
 from conftest import URLS
