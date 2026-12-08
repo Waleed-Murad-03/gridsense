@@ -1,5 +1,5 @@
 // Calls to the Operations Agent service (contracts/api/agent.yaml).
-
+import { getAccessToken } from "../../shared/api/token";
 export type Plan = {
   action: string;
   feeder_id: string | null;
@@ -41,9 +41,15 @@ export type RunDetail = Run & {
 };
 
 async function call<T>(path: string, options?: RequestInit): Promise<T> {
+  // Send the login token, so the agent knows who is calling.
+  const token = getAccessToken();
   const response = await fetch(path, {
     ...options,
-    headers: { "Content-Type": "application/json", ...options?.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options?.headers,
+    },
   });
   const body = await response.json();
   if (!response.ok) {

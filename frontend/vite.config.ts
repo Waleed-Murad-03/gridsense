@@ -9,6 +9,7 @@ const forecastApi = process.env.FORECAST_API_URL ?? "http://127.0.0.1:8001";
 const anomalyApi = process.env.ANOMALY_API_URL ?? "http://127.0.0.1:8002";
 const knowledgeApi = process.env.KNOWLEDGE_API_URL ?? "http://127.0.0.1:8003";
 const agentApi = process.env.AGENT_API_URL ?? "http://127.0.0.1:8004";
+const platformApi = process.env.PLATFORM_API_URL ?? "http://127.0.0.1:8000";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -16,6 +17,7 @@ export default defineConfig({
   server: {
     fs: { allow: [".."] }, // the repo root, so tests can read contracts/api/forecast.yaml
     proxy: {
+      "/api/v1/auth": platformApi,
       "/api/v1/forecast": forecastApi,
       "/api/v1/ask": knowledgeApi,
       "/api/v1/documents": knowledgeApi,
