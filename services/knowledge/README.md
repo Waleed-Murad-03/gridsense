@@ -49,11 +49,10 @@ The console uses the streaming endpoint for every question. To publish a PDF loc
 From the repository root, with `.env` filled as in step 1:
 
 ```powershell
-docker compose up -d knowledge                                 # also starts the database
-docker compose run --rm knowledge python -m knowledge.ingest  # publish the index
+docker compose up -d knowledge   # also starts the database
 ```
 
-The service listens on port 8003 and connects to the `db` container. The repository PDFs are mounted, so uploads persist on your computer. Without `GOOGLE_CREDENTIALS_JSON` the service still starts, and questions return 503 with "Google Cloud ranking credentials are unavailable."
+The container publishes the index before it starts serving: on first start it embeds the repository PDFs, and later starts skip that unless the PDFs or index settings changed. If ingestion fails, the error is logged and the API still starts. The service listens on port 8003 and connects to the `db` container. The repository PDFs are mounted, so uploads persist on your computer. Without `GOOGLE_CREDENTIALS_JSON` the service still starts, and questions return 503 with "Google Cloud ranking credentials are unavailable."
 
 ## Stub for consumers
 
