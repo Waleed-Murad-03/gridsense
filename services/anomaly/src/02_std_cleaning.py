@@ -4,13 +4,18 @@ import os, gc, warnings
 from pathlib import Path
 import numpy as np, pandas as pd
 from config import PROCESSED_DIR, RAW_DIR
+from monthly_readings import install_month
 warnings.filterwarnings("ignore")
 pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); pd.set_option("display.max_rows", 80)
 
 parser = argparse.ArgumentParser(description="Standardize raw anomaly data.")
 parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
 parser.add_argument("--output-dir", type=Path, default=PROCESSED_DIR / "std")
+parser.add_argument("--meter-file", type=Path, help="One raw meter shard to standardize independently")
+parser.add_argument("--month", help="IST month (YYYY-MM) of the supplied meter file")
 args = parser.parse_args()
+if bool(args.meter_file) != bool(args.month):
+    parser.error("--meter-file and --month must be supplied together")
 RAW, OUT = args.raw_dir, args.output_dir
 OUT.mkdir(parents=True, exist_ok=True)
 print("raw files:", sorted(p.name for p in RAW.iterdir()))
@@ -67,7 +72,9 @@ def log(table, rule, rows, detail=""):
 meters = pd.read_csv(one("meters.csv*")); feeders = pd.read_csv(one("feeders.csv*"))
 mids = sorted(meters.meter_id); mcode_of = {m: i for i, m in enumerate(mids)}; n_m = len(mids)
 sanc = meters.set_index("meter_id").loc[mids].sanctioned_kw.to_numpy()
-files = sorted(p for p in (RAW / "meter_readings").rglob("*.csv*") if p.is_file())
+files = [args.meter_file] if args.meter_file else sorted(
+    p for p in (RAW / "meter_readings").rglob("*.csv*") if p.is_file()
+)
 print(len(files), "monthly files:", files[0].name, "...", files[-1].name)
 
 raw_ids = set(); A = {k: [] for k in ["fidx", "rown", "m", "ts", "val", "unit", "E"]}
@@ -130,6 +137,15 @@ assert len(q_read) == int((status > 0).sum())
 print(meter_readings.shape, "| empty kwh kept:", int(meter_readings.kwh.isna().sum()), "| is_estimated:", int(meter_readings.is_estimated.sum()))
 print("minutes of ts_start in IST:", meter_readings.ts_start.dt.tz_convert(IST).dt.minute.value_counts().sort_index().to_dict())
 meter_readings.head(3)
+
+if args.meter_file:
+    assert len(meter_readings) + len(q_read) == N, "reconciliation failed (meter readings)"
+    month = pd.to_datetime(ts_i, utc=True).tz_convert(IST).strftime("%Y-%m")
+    if not (month == args.month).all():
+        parser.error("the raw shard contains timestamps outside the supplied IST month")
+    q_read.to_csv(OUT / f"{args.month}-quarantine.csv", index=False)
+    print(install_month(meter_readings, OUT, args.month))
+    raise SystemExit(0)
 
 # %%
 fl_path = one("feeder_load_raw.csv*"); fl = pd.read_csv(fl_path, dtype=str)
