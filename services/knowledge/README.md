@@ -17,7 +17,8 @@ Open a document’s Markdown file in [the review directory](../../data/processed
 ## Configure and start
 
 1. Fill the repository-root `.env`. For a new checkout, copy [.env.example](../../.env.example) to `.env`.
-   - `DATABASE_URL` is the PostgreSQL connection string that every service shares. [.env.example](../../.env.example) shows its format.
+   - `DB_PASSWORD` is the password the `db` container creates the database with. `docker compose` refuses to start without it, and also without `DEMO_PASSWORD` (step 5).
+   - `DATABASE_URL` is the PostgreSQL connection string that every service shares, with the same password as `DB_PASSWORD` and host `localhost`. [.env.example](../../.env.example) shows its format. In Docker, compose sets its own URL with host `db`.
    - `JWT_SECRET` is the HS256 signing secret shared with the token issuer, at least 32 bytes. For a local-only secret, generate one with `python -c "import secrets; print(secrets.token_hex(32))"`.
    - `GEMINI_API_KEY` authenticates embedding and answer generation. Reranking uses the team's Google Cloud service account in project `squilling`. Its key is in `GOOGLE_CREDENTIALS_JSON`. Lorenzo shares the team `.env`, with both keys, through the company secret manager: never commit it or post it in a shared channel. [Google Ranking API setup](https://docs.cloud.google.com/generative-ai-app-builder/docs/ranking)
    - Model IDs, chunk sizes, BM25 settings and the reranking threshold have defaults in [config.py](knowledge/config.py).
@@ -52,7 +53,7 @@ From the repository root, with `.env` filled as in step 1:
 docker compose up -d knowledge   # also starts the database
 ```
 
-The container publishes the index before it starts serving: on first start it embeds the repository PDFs, and later starts skip that unless the PDFs or index settings changed. If ingestion fails, the error is logged and the API still starts. The service listens on port 8003 and connects to the `db` container. The repository PDFs are mounted, so uploads persist on your computer. Without `GOOGLE_CREDENTIALS_JSON` the service still starts, and questions return 503 with "Google Cloud ranking credentials are unavailable."
+The container publishes the index before it starts serving: on first start it embeds the repository PDFs, and later starts skip that unless the PDFs or index settings changed. If ingestion fails, the error is logged and the API still starts. The service listens on port 8003 and connects to the `db` container. The repository PDFs are mounted, so uploads persist on your computer. Without `GEMINI_API_KEY` ingestion fails and, with no index published yet, the API answers 503 `not_ready`. Without `GOOGLE_CREDENTIALS_JSON` the service still starts, and questions return 503 with "Google Cloud ranking credentials are unavailable."
 
 ## Stub for consumers
 
