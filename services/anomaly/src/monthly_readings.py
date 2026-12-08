@@ -26,17 +26,19 @@ def reading_files(source: Path, through: date) -> list[Path]:
 def install_month(readings: pd.DataFrame, directory: Path, month: str) -> Path:
     if date.fromisoformat(f"{month}-01").strftime("%Y-%m") != month:
         raise ValueError("month must be YYYY-MM")
-    months = pd.to_datetime(readings["ts_start"], utc=True, format="ISO8601").dt.tz_convert(IST)
+    instants = pd.to_datetime(readings["ts_start"], utc=True, format="ISO8601")
+    months = instants.dt.tz_convert(IST)
     if readings.empty or not months.dt.strftime("%Y-%m").eq(month).all():
         raise ValueError(f"readings must all belong to IST month {month}")
-    if readings.duplicated(["meter_id", "ts_start"]).any():
+    standardized = readings.assign(ts_start=instants)
+    if standardized.duplicated(["meter_id", "ts_start"]).any():
         raise ValueError("standardized partition has duplicate meter timestamps")
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / f"{month}.csv.gz"
     with NamedTemporaryFile(dir=directory, suffix=".csv.gz", delete=False) as temporary:
         staging = Path(temporary.name)
     try:
-        readings.to_csv(
+        standardized.to_csv(
             staging, index=False, compression="gzip", float_format="%.6f",
             date_format="%Y-%m-%dT%H:%M:%SZ",
         )
