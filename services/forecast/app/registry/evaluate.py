@@ -5,8 +5,8 @@ holdout included, so it cannot be scored there. Instead a HOLD-BACK copy is trai
 challenger's exact settings on data that stops the day before the holdout, and that copy is scored
 (MODEL_CARD.md section 12). Ridge is trained on the same data and scored on the same holdout.
 
-The sanity checks (24 values, none missing or negative), speed and size are measured on the
-challenger itself, because that is the model that would be served.
+The sanity checks (24 values, none missing or negative, also on the edge-case days in gate.toml),
+speed and size are measured on the challenger itself, because that is the model that would be served.
 """
 import json
 import time
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from app.registry.gate import Evidence, GateConfig
+from app.registry.gate import Evidence, GateConfig, holdout_id
 
 SETTINGS = ["cell", "hidden", "layers", "dropout", "emb", "lr", "batch", "clip", "stride", "seed"]
 
@@ -36,8 +36,30 @@ def holdout_windows(cfg: GateConfig, stride: int = 24) -> dict:
     for w in (train, train_daily):
         assert pd.to_datetime(w["target_start"], utc=True).max() + pd.Timedelta(hours=23) < cut
     assert pd.to_datetime(holdout["target_start"], utc=True).min() == cut
-    return {"train": train, "train_daily": train_daily, "holdout": holdout, "scaler": scaler,
+    return {"train": train, "train_daily": train_daily, "holdout": holdout, "scaler": scaler, "table": df,
             "last_train_day": last_train_day}
+
+
+def edge_case_windows(cfg: GateConfig, data: dict) -> dict:
+    """The real windows of each edge case in gate.toml (only feeders with a complete window that day)."""
+    from prepare_windows import FEEDERS, make_windows
+    out = {}
+    for case in cfg.edge_cases:
+        w = make_windows(data["table"], data["scaler"], case.day_ist, case.day_ist, 24)
+        if case.feeders:
+            keep = np.isin(np.array(FEEDERS)[w["feeder_idx"]], case.feeders)
+            n = len(w["y"])
+            w = {k: (v[keep] if hasattr(v, "__len__") and len(v) == n else v) for k, v in w.items()}
+        out[case.name] = w
+    return out
+
+
+def edge_case_predictions_kw(model, cfg: GateConfig, data: dict) -> dict[str, np.ndarray]:
+    """The model's forecasts in kW on each edge case (empty array when the day has no window)."""
+    out = {}
+    for name, w in edge_case_windows(cfg, data).items():
+        out[name] = (predictions(model, w) * w["rated_kw"][:, None]) if len(w["y"]) else np.empty((0, 24))
+    return out
 
 
 def predictions(model, w) -> np.ndarray:
@@ -102,7 +124,7 @@ def train_holdback(challenger_cfg: dict, cfg: GateConfig, out: Path) -> Path:
 
 
 def collect_evidence(challenger_dir: Path, holdback_dir: Path, version_tags: dict, champion_wape: float | None,
-                     cfg: GateConfig) -> Evidence:
+                     cfg: GateConfig, data_file: Path | None = None) -> Evidence:
     """Score the hold-back copy and Ridge on the holdout; check, time and size the challenger."""
     from predict import load_model
     challenger_dir, holdback_dir = Path(challenger_dir), Path(holdback_dir)
@@ -114,9 +136,11 @@ def collect_evidence(challenger_dir: Path, holdback_dir: Path, version_tags: dic
     if hb_cfg.get("trained_on_ist", [None, "9999"])[1] >= cfg.holdout_first_day_ist:
         raise ValueError(f"the hold-back copy was trained up to {hb_cfg.get('trained_on_ist')}, "
                          f"which reaches the holdout ({cfg.holdout_first_day_ist}); it would be scored on seen data")
+    from app.registry.registry import DATA_FILE
     data = holdout_windows(cfg)
     ev = data["holdout"]
     return Evidence(holdout_version=cfg.holdout_version,
+                    holdout_id=holdout_id(cfg, data_file or DATA_FILE),
                     holdout_wape=wape(ev, predictions(holdback, ev)),
                     ridge_wape=ridge_wape(data),
                     champion_wape=champion_wape,
@@ -125,4 +149,5 @@ def collect_evidence(challenger_dir: Path, holdback_dir: Path, version_tags: dic
                     model_bytes=(challenger_dir / "model.pt").stat().st_size,
                     training_run_id=version_tags.get("training_run_id"),
                     data_version=version_tags.get("data_version"),
-                    git_commit=version_tags.get("git_commit"))
+                    git_commit=version_tags.get("git_commit"),
+                    edge_case_predictions_kw=edge_case_predictions_kw(challenger, cfg, data))
