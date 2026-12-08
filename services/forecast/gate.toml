@@ -1,0 +1,34 @@
+# Model gate for the forecast model (MODEL_CARD.md section 12; brief: "the model gate").
+# Every number the gate uses is here, so the rule can be read and changed in one place.
+# Lines marked TEAM are values to agree with the team (Platform) before the gate is used for real.
+
+# The registered model in MLflow; the aliases are "champion" (in use) and "challenger" (being checked).
+registered_model = "gridsense-forecast"
+
+[holdout]
+# A fixed, versioned holdout: the last 4 full weeks of data (Monday 2 Sep - Sunday 29 Sep 2024, India dates).
+# The challenger is retrained WITHOUT these weeks (a "hold-back" copy, same settings) and scored on them.
+# When new data arrives, move both dates to the newest 4 full weeks and change the version. TEAM
+first_day_ist = "2024-09-02"
+last_day_ist = "2024-09-29"
+version = "holdout-2024-09-02_2024-09-29"
+
+[wape]
+# The challenger may be at most this many WAPE points worse than the champion on the holdout. TEAM
+# Why 0.10: the 7 tuning runs differed by at most 0.08 points and the rolling-origin std was
+# 0.08 points (reports/lstm_results.md, reports/rolling_origin.md), so a gap below 0.1 point is noise.
+max_points_worse_than_champion = 0.10
+# The challenger must have a lower holdout WAPE than Ridge trained on the same data.
+must_beat_ridge = true
+
+[speed]
+# Model-only time for one forecast of all 12 feeders x 24 hours, median of repeated runs. TEAM
+# Why 50 ms: measured 3.4 ms median, 4.3 ms 95th percentile (reports/rolling_origin.md section e).
+# 50 ms leaves more than 10x room for a slower machine while catching a model that got much heavier.
+max_inference_ms = 50.0
+
+[size]
+# Size of model.pt. TEAM
+# Why 5 MB: lstm-v1 and lstm-v1-full are about 0.18 MB each; the biggest tried setting (hidden 128,
+# 151,265 weights) would be about 0.6 MB. 5 MB still fits a small container and a git-free hand-over.
+max_model_mb = 5.0
