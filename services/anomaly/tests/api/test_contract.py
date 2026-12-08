@@ -39,7 +39,8 @@ def _assert_schema_matches(contract_schema, app_schema, contract, openapi):
     if "type" in contract_schema:
         assert contract_schema["type"] in _schema_types(app_schema)
     if "format" in contract_schema:
-        assert app_schema.get("format") == contract_schema["format"]
+        branches = app_schema.get("anyOf", [app_schema])
+        assert any(branch.get("format") == contract_schema["format"] for branch in branches)
     if "enum" in contract_schema:
         assert set(contract_schema["enum"]) <= set(app_schema["enum"])
     if contract_schema.get("nullable"):
@@ -232,6 +233,9 @@ def test_http_responses_match_shared_anomaly_contract(operator_client, tmp_path)
         ("get", detail, 200, operator_client.get(meter)),
         ("get", detail + "/history", 200, operator_client.get(meter + "/history")),
         ("get", detail + "/history", 422, operator_client.get(meter + "/history?start_date=not-a-date")),
+        ("get", base + "/feedback-status", 200, operator_client.get(
+            base + "/feedback-status", params={"meter_ids": "M000346"},
+        )),
         ("post", detail + "/feedback", 201, created),
         ("post", detail + "/feedback", 200, retry),
         ("post", detail + "/feedback", 409, notes_conflict),

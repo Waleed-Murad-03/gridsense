@@ -9,6 +9,7 @@ from app.repositories.feedback_repository import SQLiteFeedbackRepository
 from app.repositories.score_repository import StubScoreRepository
 
 BASE = "/api/v1/anomalies/M000346/feedback"
+STATUS = "/api/v1/anomalies/feedback-status"
 
 
 def build_app(db_path):
@@ -73,6 +74,31 @@ def test_feedback_is_idempotent_across_repository_restart(tmp_path):
     assert retry.json()["created"] is False
     assert retry.json()["label_id"] == first.json()["label_id"]
     assert len(SQLiteFeedbackRepository(database).list_feedback()) == 1
+
+
+def test_bulk_status_reads_saved_outcomes_after_restart(tmp_path):
+    database = tmp_path / "feedback.sqlite3"
+    meters = [("meter_ids", meter_id) for meter_id in ("M000346", "M000359", "M000346")]
+    with TestClient(build_app(database)) as client:
+        assert client.get(STATUS, params=meters).json() == {"items": []}
+        for entry in (
+            payload("confirmed"),
+            {**payload("false_positive"), "inspector": "second-inspector"},
+            {**payload("access_denied"), "inspected_on": "2024-09-27"},
+        ):
+            assert client.post(BASE, json=entry).status_code == 201
+        assert client.post(BASE.replace("M000346", "M000409"), json=payload()).status_code == 201
+
+    with TestClient(build_app(database)) as client:
+        response = client.get(STATUS, params=meters)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {"items": [{
+            "meter_id": "M000346", "outcome": "false_positive", "inspected_on": "2024-09-28",
+        }]}
+        assert client.get(STATUS).status_code == 422
+        assert client.get(STATUS, params={"meter_ids": "meter"}).status_code == 422
+        assert client.get(STATUS, params=[meters[0]] * 201).status_code == 422
 
 
 @pytest.mark.parametrize(

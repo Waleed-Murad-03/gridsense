@@ -67,3 +67,13 @@ export interface FeedbackResponse {
   created?: boolean;
   used_for_training?: boolean;
 }
+
+export interface FeedbackStatus {
+  meter_id: string;
+  outcome: "confirmed" | "no_issue" | "false_positive" | "access_denied";
+  inspected_on: string | null;
+}
+
+export interface FeedbackStatusList {
+  items: Array<FeedbackStatus>;
+}

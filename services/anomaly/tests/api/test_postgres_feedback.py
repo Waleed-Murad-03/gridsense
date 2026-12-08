@@ -35,6 +35,12 @@ def test_feedback_fallback_and_no_silent_postgres_fallback(tmp_path):
     with TestClient(create_app(settings=settings, score_repository=StubScoreRepository())) as client:
         assert client.get("/ready").status_code == 503
         token = create_token("operator1", "operator", settings.jwt_secret)
+        status = client.get(
+            "/api/v1/anomalies/feedback-status?meter_ids=M000346",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert status.status_code == 503
+        assert status.json()["code"] == "feedback_storage_unavailable"
         response = client.post(
             "/api/v1/anomalies/M000346/feedback",
             headers={"Authorization": f"Bearer {token}"},
@@ -109,6 +115,15 @@ def test_postgres_feedback_persists_across_startups_and_is_exported(isolated_pos
         assert results[1].json()["inspection_id"] == inspection_id
 
     with TestClient(create_app(settings=settings, score_repository=StubScoreRepository())) as restarted:
+        status = restarted.get(
+            "/api/v1/anomalies/feedback-status",
+            params=[("meter_ids", "M000346"), ("meter_ids", "M000359")],
+            headers=auth,
+        )
+        assert status.status_code == 200
+        assert status.json() == {"items": [{
+            "meter_id": "M000346", "outcome": "confirmed", "inspected_on": "2024-09-28",
+        }]}
         assert restarted.post(path, headers=auth, json=payload).json()["inspection_id"] == inspection_id
         changed = restarted.post(path, headers=auth, json={**payload, "notes": "Changed"})
         assert changed.status_code == 409

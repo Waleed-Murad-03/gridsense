@@ -1,7 +1,5 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-
-import { anomalyKeys, useSubmitFeedback } from "../api/hooks";
+import { useSubmitFeedback } from "../api/hooks";
 import type {
   FeedbackRequest,
   FeedbackResponse,
@@ -15,16 +13,7 @@ const OPTIONS: { outcome: InspectionOutcome; label: string }[] = [
   { outcome: "false_positive", label: "False positive" },
 ];
 
-export function InspectionActions({
-  meterId,
-  onRecorded,
-}: {
-  meterId: string;
-  onRecorded: (
-    outcome: InspectionOutcome,
-    result: FeedbackResponse,
-  ) => void;
-}) {
+export function InspectionActions({ meterId }: { meterId: string }) {
   const [selectedOutcome, setSelectedOutcome] =
     useState<InspectionOutcome | null>(null);
   const [inspector, setInspector] = useState("");
@@ -36,7 +25,6 @@ export function InspectionActions({
     response: FeedbackResponse;
   } | null>(null);
   const mutation = useSubmitFeedback();
-  const queryClient = useQueryClient();
   const dialogTrigger = useRef<HTMLButtonElement>(null);
 
   function closeDialog() {
@@ -76,9 +64,7 @@ export function InspectionActions({
     };
     try {
       const result = await mutation.mutateAsync({ meterId, feedback });
-      onRecorded(selectedOutcome, result);
       setReceipt({ outcome: selectedOutcome, response: result });
-      await queryClient.invalidateQueries({ queryKey: anomalyKeys.lists() });
       closeDialog();
       setNotes("");
     } catch (error) {

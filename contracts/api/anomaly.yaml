@@ -150,6 +150,46 @@ paths:
         '503':
           description: Anomaly score data or the precomputed history file is unavailable
           content: *history_error_content
+  /api/v1/anomalies/feedback-status:
+    get:
+      summary: Latest saved inspection outcomes for the requested meters
+      description: >
+        Requires the operator role. Returns one row per requested meter with saved
+        feedback, ordered by meter ID. Latest means newest inspection date, then
+        newest known submission time, then inspection ID descending. Unknown dates
+        sort last. Meters without saved feedback are omitted.
+      parameters:
+      - name: meter_ids
+        in: query
+        required: true
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: string
+            pattern: '^M\d{6}$'
+      responses:
+        '200':
+          description: Saved outcomes for the requested meters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackStatusList'
+        '401':
+          description: No or invalid token
+          content: *history_error_content
+        '403':
+          description: Role not allowed
+          content: *history_error_content
+        '422':
+          description: Invalid meter IDs or number of IDs
+          content: *history_error_content
+        '503':
+          description: Feedback storage unavailable
+          content: *history_error_content
   /api/v1/anomalies/{meter_id}/feedback:
     post:
       summary: Record an inspection outcome (creates a label)
@@ -334,6 +374,27 @@ components:
           type: integer
           minimum: 0
           description: Number of complete peer meters for the date, excluding the selected meter.
+    FeedbackStatus:
+      type: object
+      required: [meter_id, outcome, inspected_on]
+      properties:
+        meter_id:
+          type: string
+        outcome:
+          type: string
+          enum: [confirmed, no_issue, false_positive, access_denied]
+        inspected_on:
+          type: string
+          format: date
+          nullable: true
+    FeedbackStatusList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackStatus'
     FeedbackIn:
       type: object
       required: [outcome, inspector, inspected_on]

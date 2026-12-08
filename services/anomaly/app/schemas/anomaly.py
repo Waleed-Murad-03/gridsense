@@ -155,6 +155,16 @@ class AnomalyDetailOut(BaseModel):
     )
 
 
+class FeedbackStatus(BaseModel):
+    meter_id: str
+    outcome: Outcome
+    inspected_on: date | None
+
+
+class FeedbackStatusList(BaseModel):
+    items: list[FeedbackStatus]
+
+
 class FeedbackIn(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={

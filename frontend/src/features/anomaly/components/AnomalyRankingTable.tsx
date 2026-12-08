@@ -1,11 +1,6 @@
-import type { AnomalyItem, InspectionOutcome } from "../types";
+import type { AnomalyItem, FeedbackStatus, InspectionOutcome } from "../types";
 import { AnomalyReasonChips } from "./AnomalyReasonChips";
 import { AnomalyScoreBar } from "./AnomalyScoreBar";
-
-export interface SessionFeedback {
-  outcome: InspectionOutcome;
-  labelId?: string;
-}
 
 const OUTCOME_LABELS: Record<InspectionOutcome, string> = {
   confirmed: "Confirmed",
@@ -18,7 +13,8 @@ interface Props {
   items: AnomalyItem[];
   selectedMeterId: string | null;
   onSelect: (meterId: string) => void;
-  feedbackByMeter: Record<string, SessionFeedback>;
+  feedbackByMeter: ReadonlyMap<string, FeedbackStatus>;
+  missingFeedbackLabel: string;
 }
 
 export function AnomalyRankingTable({
@@ -26,6 +22,7 @@ export function AnomalyRankingTable({
   selectedMeterId,
   onSelect,
   feedbackByMeter,
+  missingFeedbackLabel,
 }: Props) {
   return (
     <div className="anomaly-table-wrap">
@@ -39,12 +36,12 @@ export function AnomalyRankingTable({
             <th scope="col">Category</th>
             <th scope="col">Score</th>
             <th scope="col">Peer signals</th>
-            <th scope="col">Status</th>
+            <th scope="col">Latest inspection</th>
           </tr>
         </thead>
         <tbody>
           {items.map((item) => {
-            const feedback = feedbackByMeter[item.meter_id];
+            const feedback = feedbackByMeter.get(item.meter_id);
             const selected = item.meter_id === selectedMeterId;
             return (
               <tr
@@ -71,12 +68,12 @@ export function AnomalyRankingTable({
                 <td><AnomalyReasonChips reasons={item.reasons} /></td>
                 <td>
                   {feedback ? (
-                    <span className="anomaly-status is-recorded">
+                    <span className="anomaly-status is-recorded" title={feedback.inspected_on ?? undefined}>
                       {OUTCOME_LABELS[feedback.outcome]}
                     </span>
                   ) : (
-                    <span className="anomaly-status is-unknown" title="The API has no feedback-read endpoint.">
-                      No feedback in this session
+                    <span className="anomaly-status is-unknown">
+                      {missingFeedbackLabel}
                     </span>
                   )}
                 </td>

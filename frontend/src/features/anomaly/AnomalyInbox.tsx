@@ -6,9 +6,10 @@ import {
   useAnomalies,
   useAnomalyDetail,
   useAnomalyModelInfo,
+  useFeedbackStatuses,
 } from "./api/hooks";
 import { AnomalyFilters } from "./components/AnomalyFilters";
-import { AnomalyRankingTable, type SessionFeedback } from "./components/AnomalyRankingTable";
+import { AnomalyRankingTable } from "./components/AnomalyRankingTable";
 import {
   ApiErrorState,
   DegradedState,
@@ -57,13 +58,14 @@ export function AnomalyInbox() {
   const [topK, setTopK] = useState(40);
   const [sinceDate, setSinceDate] = useState("");
   const [selectedMeterId, setSelectedMeterId] = useState<string | null>(null);
-  const [feedbackByMeter, setFeedbackByMeter] = useState<
-    Record<string, SessionFeedback>
-  >({});
-
   const rankingsQuery = useAnomalies(null, topK, sinceDate);
   const modelInfoQuery = useAnomalyModelInfo();
   const globalItems = rankingsQuery.data?.items ?? EMPTY_ITEMS;
+  const feedbackQuery = useFeedbackStatuses(globalItems.map((item) => item.meter_id).sort());
+  const feedbackByMeter = new Map(feedbackQuery.data?.items.map((entry) => [entry.meter_id, entry]));
+  const missingFeedbackLabel = feedbackQuery.isError
+    ? "Status unavailable"
+    : feedbackQuery.isPending ? "Loading status…" : "No saved feedback";
   const items = feederId
     ? globalItems.filter((item) => item.feeder_id === feederId)
     : globalItems;
@@ -188,10 +190,15 @@ export function AnomalyInbox() {
                   selectedMeterId={effectiveSelectedMeterId}
                   onSelect={setSelectedMeterId}
                   feedbackByMeter={feedbackByMeter}
+                  missingFeedbackLabel={missingFeedbackLabel}
                 />
-                <p className="anomaly-status-note">
-                  Feedback status reflects submissions in this browser session.
-                </p>
+                {feedbackQuery.isError && (
+                  <ApiErrorState
+                    error={feedbackQuery.error}
+                    label="saved inspection outcomes"
+                    onRetry={() => void feedbackQuery.refetch()}
+                  />
+                )}
               </>
             )}
           </section>
@@ -204,9 +211,6 @@ export function AnomalyInbox() {
             isError={detailQuery.isError}
             error={detailQuery.error}
             onRetry={() => void detailQuery.refetch()}
-            onFeedbackRecorded={(meterId, value) =>
-              setFeedbackByMeter((current) => ({ ...current, [meterId]: value }))
-            }
           />
         </section>
       </div>

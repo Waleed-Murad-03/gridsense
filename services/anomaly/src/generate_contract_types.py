@@ -17,6 +17,8 @@ NAMES = {
     "MeterHistoryDay": "MeterHistoryDay",
     "FeedbackIn": "FeedbackRequest",
     "Feedback": "FeedbackResponse",
+    "FeedbackStatus": "FeedbackStatus",
+    "FeedbackStatusList": "FeedbackStatusList",
 }
 SCALARS = {"number": "number", "integer": "number", "string": "string", "boolean": "boolean", "null": "null"}
 

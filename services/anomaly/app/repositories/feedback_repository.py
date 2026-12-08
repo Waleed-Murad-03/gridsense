@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Protocol
@@ -33,6 +34,8 @@ class FeedbackRepository(Protocol):
     ) -> tuple[dict[str, Any], bool]: ...
 
     def list_feedback(self) -> list[dict[str, Any]]: ...
+
+    def latest_outcomes(self, meter_ids: list[str]) -> list[dict[str, Any]]: ...
 
 
 def feedback_repository_for(settings: Settings) -> FeedbackRepository:
@@ -203,6 +206,29 @@ class SQLiteFeedbackRepository:
             ) from exc
         finally:
             connection.close()
+
+    def latest_outcomes(self, meter_ids: list[str]) -> list[dict[str, Any]]:
+        placeholders = ", ".join("?" for _ in meter_ids)
+        try:
+            with closing(self._connect()) as connection:
+                rows = connection.execute(
+                    f"""
+                    SELECT meter_id, outcome, inspected_on
+                    FROM (
+                        SELECT meter_id, outcome, inspected_on,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY meter_id
+                                   ORDER BY inspected_on DESC, created_at DESC, inspection_id DESC
+                               ) AS position
+                        FROM inspection_feedback WHERE meter_id IN ({placeholders})
+                    ) AS inspections
+                    WHERE position = 1 ORDER BY meter_id
+                    """,
+                    meter_ids,
+                ).fetchall()
+            return [dict(row) for row in rows]
+        except sqlite3.Error:
+            raise FeedbackRepositoryError("could not read saved inspection outcomes") from None
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
