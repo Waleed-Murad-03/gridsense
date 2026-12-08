@@ -30,3 +30,8 @@ The local registry supports a versioned ranking bundle and alias rollback.
 The offline gate compares same-cohort average precision against the peer
 baseline and, when available, a reproduced champion recipe. See the
 [registry and retraining decision](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
+
+The [shadow workflow](README.md#90-day-shadow-period) now implements that
+later phase. It preserves prospective scores for a fixed pair, tracks
+champion-ranked, challenger-only and random-audit inspections, and requires
+both offline and 90-day evidence before promoting an enrolled challenger.
