@@ -1,6 +1,13 @@
-# Model gate for the forecast model (MODEL_CARD.md section 12; brief: "the model gate").
+# Model gate for the forecast model (brief section 8.1 "the model gate"; MODEL_CARD.md section 12).
 # Every number the gate uses is here, so the rule can be read and changed in one place.
 # Lines marked TEAM are values to agree with the team (Platform) before the gate is used for real.
+#
+# A challenger is promoted only if ALL of these hold:
+#   1. on the fixed, versioned holdout: WAPE_new <= (1 - delta) * WAPE_champion
+#   2. extra rule: it also beats Ridge trained on the same data (must_beat_ridge)
+#   3. sanity: 24 values per forecast, none missing or negative, also on the edge cases below
+#   4. it meets the speed and size budgets
+#   5. its training run, data version and code commit are recorded in MLflow
 
 # The registered model in MLflow; the aliases are "champion" (in use) and "challenger" (being checked).
 registered_model = "gridsense-forecast"
@@ -8,17 +15,21 @@ registered_model = "gridsense-forecast"
 [holdout]
 # A fixed, versioned holdout: the last 4 full weeks of data (Monday 2 Sep - Sunday 29 Sep 2024, India dates).
 # The challenger is retrained WITHOUT these weeks (a "hold-back" copy, same settings) and scored on them.
-# When new data arrives, move both dates to the newest 4 full weeks and change the version. TEAM
+# Every gate result records these dates, this label and a holdout id = a hash of the two dates and of
+# data/processed/forecast/forecast_table.csv.gz, so a decision can be replayed and a change of data is caught.
+# When new data arrives, move both dates to the newest 4 full weeks and change the label. TEAM
 first_day_ist = "2024-09-02"
 last_day_ist = "2024-09-29"
 version = "holdout-2024-09-02_2024-09-29"
 
 [wape]
-# The challenger may be at most this many WAPE points worse than the champion on the holdout. TEAM
-# Why 0.10: the 7 tuning runs differed by at most 0.08 points and the rolling-origin std was
-# 0.08 points (reports/lstm_results.md, reports/rolling_origin.md), so a gap below 0.1 point is noise.
-max_points_worse_than_champion = 0.10
-# The challenger must have a lower holdout WAPE than Ridge trained on the same data.
+# The challenger must be better than the champion by at least delta (relative): WAPE_new <= (1 - delta) * WAPE_champion. TEAM
+# Why 2%: on the current 3.37% WAPE that is about 0.07 points, about my tuning noise of 0.08 points
+# (reports/lstm_results.md, reports/rolling_origin.md), so the improvement has to be real.
+# (3% would be about 0.10 points, clearly above that noise: an option for the team.)
+delta = 0.02
+# Extra rule, on top of the brief: the challenger must also have a lower holdout WAPE than Ridge
+# trained on the same data.
 must_beat_ridge = true
 
 [speed]
@@ -32,3 +43,25 @@ max_inference_ms = 50.0
 # Why 5 MB: lstm-v1 and lstm-v1-full are about 0.18 MB each; the biggest tried setting (hidden 128,
 # 151,265 weights) would be about 0.6 MB. 5 MB still fits a small container and a git-free hand-over.
 max_model_mb = 5.0
+
+# Edge cases: real windows from the data where a forecast is most likely to break. The challenger's
+# forecasts there must be 24 values, finite and not negative ("stable on edge cases").
+# feeders = [] means every feeder that has a complete window that day.
+
+[[edge_cases]]
+name = "first_window_after_gap"
+day_ist = "2023-11-22"
+feeders = ["F10"]
+why = "F10's first forecast day after its 120-hour gap (10-14 Nov 2023): the first complete look-back week"
+
+[[edge_cases]]
+name = "holiday_diwali"
+day_ist = "2023-11-12"
+feeders = []
+why = "Diwali, the biggest festival; load is far below a normal day (F10 has no window: its gap covers it)"
+
+[[edge_cases]]
+name = "hottest_day"
+day_ist = "2024-05-20"
+feeders = []
+why = "the hottest hour in the data, 39.5 C in the Industrial Belt (F10-F12)"
