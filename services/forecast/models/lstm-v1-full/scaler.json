@@ -1,0 +1,70 @@
+{
+  "fitted_on": {
+    "period": "train",
+    "first_date_ist": "2023-01-02",
+    "last_date_ist": "2024-03-31",
+    "rows": 131040
+  },
+  "load": {
+    "method": "load_kw / rated_kw (per feeder, nothing fitted)",
+    "rated_kw": {
+      "F01": 88.0,
+      "F02": 194.0,
+      "F03": 170.0,
+      "F04": 90.0,
+      "F05": 65.0,
+      "F06": 71.0,
+      "F07": 107.0,
+      "F08": 184.0,
+      "F09": 143.0,
+      "F10": 308.0,
+      "F11": 197.0,
+      "F12": 339.0
+    }
+  },
+  "temp_c": {
+    "method": "standard",
+    "mean": 26.519546961996337,
+    "std": 4.230299173679638
+  },
+  "feeder_index": {
+    "F01": 0,
+    "F02": 1,
+    "F03": 2,
+    "F04": 3,
+    "F05": 4,
+    "F06": 5,
+    "F07": 6,
+    "F08": 7,
+    "F09": 8,
+    "F10": 9,
+    "F11": 10,
+    "F12": 11
+  },
+  "past_features": [
+    "load_scaled",
+    "temp_z",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "is_weekend",
+    "is_holiday",
+    "is_outage",
+    "load_is_estimated"
+  ],
+  "future_features": [
+    "temp_z",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "is_weekend",
+    "is_holiday"
+  ],
+  "lookback_hours": 168,
+  "horizon_hours": 24,
+  "left_out": {
+    "humidity_pct": "adds nothing beyond temperature (reports/eda_notes.md)"
+  }
+}

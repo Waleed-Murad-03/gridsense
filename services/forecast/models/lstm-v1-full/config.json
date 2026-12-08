@@ -1,0 +1,31 @@
+{
+  "model_version": "lstm-v1-full",
+  "based_on_run": "lstm_h64_l1_stride6",
+  "cell": "lstm",
+  "hidden": 64,
+  "layers": 1,
+  "dropout": 0.1,
+  "emb": 8,
+  "lr": 0.003,
+  "batch": 64,
+  "clip": 1.0,
+  "stride": 6,
+  "seed": 42,
+  "n_parameters": 42913,
+  "train_windows": 30201,
+  "trained_on_ist": [
+    "2023-01-02",
+    "2024-09-29"
+  ],
+  "epochs": 36,
+  "lookback_hours": 168,
+  "horizon_hours": 24,
+  "forecast_origins_ist": [
+    0,
+    6,
+    12,
+    18
+  ],
+  "scored": "no: trained on all data, so no unseen data is left. Reported accuracy is lstm-v1's.",
+  "train_minutes": 18.7
+}
