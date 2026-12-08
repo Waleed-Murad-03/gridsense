@@ -29,16 +29,26 @@ LOGGER = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.model = None
+    app.state.registry_run_id = None
+    history_path = app.state.settings.history_csv_path
     app.state.score_load_error = None
     app.state.feedback_load_error = None
     if app.state.score_repository is None:
         settings = app.state.settings
         try:
-            app.state.score_repository = CsvScoreRepository(
-                score_csv_path=settings.score_csv_path,
-                meter_csv_path=settings.meter_csv_path,
-                flags_csv_path=settings.flags_csv_path,
-            )
+            if settings.model_source == "registry":
+                from app.core.model_store import load_champion
+
+                model, repository, run_id, history_path = load_champion(settings)
+                app.state.model = model
+                app.state.score_repository = repository
+                app.state.registry_run_id = run_id
+            else:
+                app.state.score_repository = CsvScoreRepository(
+                    score_csv_path=settings.score_csv_path,
+                    meter_csv_path=settings.meter_csv_path,
+                    flags_csv_path=settings.flags_csv_path,
+                )
         except ScoreRepositoryLoadError as exc:
             app.state.score_load_error = str(exc)
             LOGGER.error("Anomaly score data could not be loaded: %s", exc)
@@ -53,7 +63,7 @@ async def lifespan(app: FastAPI):
     app.state.history_repository = None
     try:
         app.state.history_repository = MeterHistoryRepository(
-            app.state.settings.history_csv_path
+            history_path
         )
     except (OSError, ValueError, EOFError, csv.Error, zlib.error) as exc:
         LOGGER.warning("Daily meter history could not be loaded: %s", exc)

@@ -38,6 +38,8 @@ class Settings:
     feedback_db_path: Path
     legacy_inspections_csv_path: Path
     history_csv_path: Path = DEFAULT_HISTORY_CSV
+    model_source: str = "csv"
+    mlflow_tracking_uri: str | None = None
 
     @property
     def uses_dev_secret(self) -> bool:
@@ -74,7 +76,11 @@ class Settings:
             history_csv_path=cls._resolve_path(
                 env.get("ANOMALY_HISTORY_CSV") or DEFAULT_HISTORY_CSV
             ),
+            model_source=env.get("ANOMALY_MODEL_SOURCE") or "csv",
+            mlflow_tracking_uri=env.get("MLFLOW_TRACKING_URI") or None,
         )
+        if settings.model_source not in {"csv", "registry"}:
+            raise ValueError("ANOMALY_MODEL_SOURCE must be csv or registry")
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise ValueError("JWT_SECRET or ANOMALY_JWT_SECRET must be set outside local development")
         if len(settings.jwt_secret) < 16:
