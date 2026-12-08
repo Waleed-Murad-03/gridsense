@@ -15,3 +15,17 @@ def jwt_secret() -> str:
 def demo_password() -> str:
     # One shared password for the four demo users. Lives only in .env.
     return os.getenv("DEMO_PASSWORD", "")
+
+
+# Where each service lives (Docker service names). Used by /platform/models.
+SERVICE_URLS = {
+    "forecast": os.getenv("FORECAST_URL", "http://forecast:8001"),
+    "anomaly": os.getenv("ANOMALY_URL", "http://anomaly:8002"),
+    "knowledge": os.getenv("KNOWLEDGE_URL", "http://knowledge:8003"),
+    "agent": os.getenv("AGENT_URL", "http://agent:8004"),
+}
+
+
+def processed_dir() -> str:
+    # Cleaned data from each module. Docker mounts it at /data/processed.
+    return os.getenv("PROCESSED_DIR", "/data/processed")
