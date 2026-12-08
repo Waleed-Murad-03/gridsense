@@ -92,5 +92,20 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  # Forecast service (Diya). Model and data are baked into the image (build from the repo root).
+  forecast:
+    build:
+      context: .
+      dockerfile: services/forecast/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DATABASE_URL: postgresql://gridsense:${DB_PASSWORD}@db:5432/gridsense
+      FORECAST_STORE: postgres
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+      FORECAST_MODEL_SOURCE: ${FORECAST_MODEL_SOURCE:-folder}
+    depends_on:
+      db: { condition: service_healthy }
 volumes:
   pgdata:
