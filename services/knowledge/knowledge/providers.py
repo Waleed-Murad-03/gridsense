@@ -88,16 +88,16 @@ class Google:
     def check_credentials(self):
         scopes = ["https://www.googleapis.com/auth/cloud-platform"]
         try:
-            if self.s.google_application_credentials:
-                credentials, detected_project = google.auth.load_credentials_from_file(
-                    str(self.s.google_application_credentials), scopes=scopes)
+            if self.s.google_credentials_json:
+                credentials, detected_project = google.auth.load_credentials_from_dict(
+                    json.loads(self.s.google_credentials_json.get_secret_value()), scopes=scopes)
             else:
                 credentials, detected_project = google.auth.default(scopes=scopes)
             project = self.s.google_cloud_project or detected_project or credentials.quota_project_id
             if not project:
                 raise Unavailable("Select a Google Cloud project for the ranking API.")
             return credentials, project
-        except (OSError, GoogleAuthError) as exc:
+        except (OSError, ValueError, GoogleAuthError) as exc:
             raise Unavailable("Google Cloud ranking credentials are unavailable.") from exc
 
     def ready(self):

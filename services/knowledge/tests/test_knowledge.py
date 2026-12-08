@@ -385,7 +385,7 @@ def db_api():
             with psycopg.connect(scoped) as conn:
                 for schema_file in (ROOT / "contracts/tables.sql", ROOT / "services/knowledge/schema.sql"):
                     conn.execute(schema_file.read_text(encoding="utf-8"))
-            settings = Settings(knowledge_database_url=scoped, jwt_secret=uuid.uuid4().hex,
+            settings = Settings(database_url=scoped, jwt_secret=uuid.uuid4().hex,
                                 gemini_api_key="test", google_cloud_project="test")
             provider = Provider()
             previous = app.state.settings, app.state.provider
