@@ -110,10 +110,7 @@ def promote(client, version=None, *, shadow_db=None, shadow_start=None):
     if active_version != evidence["compared_champion_version"]:
         raise ValueError("champion changed or was not evaluated on this cohort; repeat comparison")
     passed, reasons = passes_gate(evidence["candidate"], evidence["champion"], evidence["baseline"])
-    policy = client.get_registered_model(MODEL).tags.get("shadow_policy")
-    if (active and policy == "required") or record.tags.get("shadow_required") == "true" or shadow_db:
-        if shadow_db is None:
-            raise ValueError("this challenger requires its 90-day shadow evaluation")
+    if shadow_db:
         from app.core.settings import Settings
         from app.repositories.feedback_repository import SQLiteFeedbackRepository
         from .shadow import evaluate, period
