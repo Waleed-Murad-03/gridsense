@@ -1,5 +1,8 @@
 """The agent's web routes, end to end, with a fake language model. No cost."""
 
+from datetime import datetime, timedelta, timezone
+
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
@@ -63,8 +66,18 @@ COMPLAINT = {
 }
 
 
+SECRET = "test-secret-that-is-at-least-32-characters-long"
+
+
+def token_for(role):
+    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+    claims = {"sub": f"test-{role}", "role": role, "exp": expires}
+    return jwt.encode(claims, SECRET, algorithm="HS256")
+
+
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", SECRET)
     app = create_app()
     with TestClient(app) as api, TestClient(stub_app) as stubs:
         lookup = FeederLookup.from_csv(DATA_DIR / "feeders.csv")
@@ -79,6 +92,8 @@ def client():
             store=RunStore(),
             model_name="fake-model",
         )
+        # Every request in these tests is sent as a logged-in operator.
+        api.headers["Authorization"] = f"Bearer {token_for('operator')}"
         yield api
 
 
@@ -151,3 +166,20 @@ def test_briefing_lists_waiting_runs(client):
     briefing = client.post("/api/v1/briefing").json()
     assert "1 waiting for approval" in briefing["text"]
     assert briefing["sources"] == [run_id]
+
+
+def test_no_token_is_401(client):
+    client.headers.pop("Authorization")
+    response = client.get("/api/v1/runs")
+    assert response.status_code == 401
+    assert set(response.json()) == {"code", "message", "request_id"}
+
+
+def test_wrong_role_is_403(client):
+    client.headers["Authorization"] = f"Bearer {token_for('planner')}"
+    assert client.post("/api/v1/triage", json=COMPLAINT).status_code == 403
+
+
+def test_health_needs_no_token(client):
+    client.headers.pop("Authorization")
+    assert client.get("/health").status_code == 200
