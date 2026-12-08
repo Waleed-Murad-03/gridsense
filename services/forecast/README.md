@@ -558,6 +558,8 @@ So any decision can be replayed. If the dates or the data change after a gate, `
 
 **Rollback is one step:** `python -m app.registry rollback` moves the `champion` alias back to the version it replaced (nothing is retrained or deleted). Then restart and verify health again.
 
+**Gate demo:** a real run of the gate, a refused promotion, and promote and rollback with the service, on a copy of the registry: [docs/gate-demo.md](docs/gate-demo.md).
+
 **Default is `folder`,** so the current setup and Docker keep working without an MLflow server. With `registry` on and no champion (or no MLflow), the service still starts, but `/ready` says not ready and forecasts give 503.
 
 ## Reproduction check (6 Dec 2026)
