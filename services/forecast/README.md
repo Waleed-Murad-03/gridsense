@@ -329,16 +329,33 @@ python -m app.registry rollback                                     # champion b
 
 Exit status: 0 = done (the gate passed), 1 = refused or the gate failed, 2 = could not run.
 
-**The gate** (numbers in [`gate.toml`](gate.toml), rule in `app/registry/gate.py`). A challenger is promoted only if:
-- its **hold-back copy** (same settings, trained without the last 4 weeks, 2–29 Sep 2024) beats **Ridge** on those weeks
-- its WAPE there is at most **0.10 points** worse than the champion's
-- its forecasts have **24 values**, none missing or negative
-- it fits the **speed budget** (50 ms for 12 feeders × 24 h) and the **size budget** (5 MB)
-- its training run, data version and git commit are **recorded in MLflow**
+**The gate** (brief section 8.1; numbers in [`gate.toml`](gate.toml), rule in `app/registry/gate.py`). A challenger is promoted only if **all** of these hold:
+- **Better than the champion by at least delta** on the fixed holdout (the last 4 full weeks, 2–29 Sep 2024): `WAPE_new <= (1 - delta) × WAPE_champion`, with **delta = 0.02**. Against today's champion reference of 3.372% that means **3.305% or lower**; an equal score fails.
+- **Extra rule:** its hold-back copy (same settings, trained without the holdout weeks) also **beats Ridge** trained on the same data.
+- **Sanity:** 24 values per forecast, none missing or negative, on the holdout **and on 3 real edge-case days**:
+  - F10 on 22 Nov 2023, its first forecast after the 120-hour gap
+  - Diwali, 12 Nov 2023
+  - the hottest day, 20 May 2024 (39.5 °C)
+- **Budgets:** speed at most 50 ms for 12 feeders × 24 h; `model.pt` at most 5 MB.
+- **Recorded:** the training run, data version and code commit are in MLflow.
 
-The margin and both budgets still need agreeing with the team; `gate.toml` marks them `TEAM`.
+delta, the budgets and the holdout dates still need agreeing with the team; `gate.toml` marks them `TEAM`.
 
-**Release:** register → train-holdback → gate → promote → restart the service with `FORECAST_MODEL_SOURCE=registry` → check `/ready` and `/model-info` (it shows `registry_version` and `registry_alias`). **Rollback:** `python -m app.registry rollback`, then restart.
+**Versioned holdout:** every gate result stores, as tags on the model version in MLflow:
+- the holdout dates and label
+- a **holdout id**: a hash of the dates and of `forecast_table.csv.gz`
+- delta and the full report
+
+So any decision can be replayed. If the dates or the data change after a gate, `promote` refuses and asks for the gate to be run again.
+
+**Release path:**
+1. `register`
+2. `train-holdback`, then `gate`
+3. `promote`: **moves the `champion` alias**
+4. **Restart or reload** the service with `FORECAST_MODEL_SOURCE=registry`
+5. **Verify health:** `/ready` is 200 and `/model-info` shows the new `registry_version`
+
+**Rollback is one step:** `python -m app.registry rollback` moves the `champion` alias back to the version it replaced (nothing is retrained or deleted). Then restart and verify health again.
 
 **Default is `folder`,** so the current setup and Docker keep working without an MLflow server. With `registry` on and no champion (or no MLflow), the service still starts, but `/ready` says not ready and forecasts give 503.
 
