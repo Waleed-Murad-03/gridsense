@@ -65,4 +65,5 @@ def model_info(request: Request, user: User = Depends(current_user)):
         accuracy_model_version=scored["model_version"] if scored else None,
         reported_accuracy=scored.get("scores") if scored else None,
         note=cfg.get("scored", ""),
+        **f.source,
     )

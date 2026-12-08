@@ -4,7 +4,7 @@ Uses the same code as src/predict.py (forecast_with_model), so the API returns e
 what predict_next_24h returns for the same feeder, time and data.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 import torch
@@ -20,13 +20,22 @@ class ForecastService:
     config: dict
     scaler: dict
     scored_config: dict | None     # lstm-v1: the model the reported accuracy comes from
+    source: dict = field(default_factory=lambda: {"model_source": "folder"})   # where the model came from
 
     @classmethod
     def load(cls, settings):
-        model, cfg, scaler = load_model(settings.model_version, settings.model_dir)
+        """FORECAST_MODEL_SOURCE=folder (default): FORECAST_MODEL_VERSION from FORECAST_MODEL_DIR.
+        FORECAST_MODEL_SOURCE=registry: the "champion" alias of gridsense-forecast in MLflow
+        (MLFLOW_TRACKING_URI). If the registry cannot be read, loading fails and /ready says so."""
+        if settings.model_source == "registry":
+            from app.registry.registry import load_champion
+            model, cfg, scaler, source = load_champion(settings)
+        else:
+            model, cfg, scaler = load_model(settings.model_version, settings.model_dir)
+            source = {"model_source": "folder"}
         scored_path = settings.model_dir / settings.scored_model_version / "config.json"
         scored = json.loads(scored_path.read_text()) if scored_path.exists() else None
-        return cls(model, cfg, scaler, scored)
+        return cls(model, cfg, scaler, scored, source)
 
     @property
     def model_version(self) -> str:
