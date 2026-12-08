@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements-api.txt \
 
 COPY app ./app
 
-ENV ANOMALY_ENV=production
+ENV ANOMALY_ENV=production ANOMALY_MODEL_SOURCE=registry
 USER anomaly
 EXPOSE 8002
 HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \

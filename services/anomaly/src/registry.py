@@ -18,6 +18,7 @@ from .config import DEFAULT_TRACKING_URI
 MODEL = REGISTERED_MODEL_NAME
 CHALLENGER = "challenger"
 CHAMPION = "champion"
+MODEL_FORMAT = "ranking-code-v1"
 
 
 def connect(uri=None):
@@ -57,21 +58,14 @@ def register_challenger(client, run_id, *, activate=True):
         if error.error_code != "RESOURCE_DOES_NOT_EXIST":
             raise
         previous_versions = []
-    previous = next((item for item in previous_versions if item.tags.get("training_run_id") == run_id), None)
+    previous = next((
+        item for item in previous_versions
+        if item.tags.get("training_run_id") == run_id and item.tags.get("model_format") == MODEL_FORMAT
+    ), None)
     if previous:
         if activate and CHAMPION not in (previous.aliases or []) and not previous.tags.get("rolled_back_at"):
             client.set_registered_model_alias(MODEL, CHALLENGER, previous.version)
         return previous.version
-
-    class RankingSnapshot(mlflow.pyfunc.PythonModel):
-        def load_context(self, context):
-            self.ranking = pd.read_csv(context.artifacts["scores"])[["meter_id", "score", "rank"]]
-
-        def predict(self, context, model_input):
-            result = model_input[["meter_id"]].merge(self.ranking, how="left", on="meter_id")
-            if result["score"].isna().any():
-                raise ValueError("meter is outside the registered scoring snapshot")
-            return result
 
     scores = client.download_artifacts(run_id, "candidate_scores.csv")
     fitted = client.download_artifacts(run_id, "candidate_models.joblib")
@@ -79,13 +73,14 @@ def register_challenger(client, run_id, *, activate=True):
     with mlflow.start_run(experiment_id=run.info.experiment_id, run_name="register-anomaly-ranking") as registration:
         mlflow.set_tag("training_run_id", run_id)
         logged = mlflow.pyfunc.log_model(
-            name="ranking", python_model=RankingSnapshot(),
+            name="ranking", python_model=str(Path(__file__).with_name("ranking_model.py")),
             artifacts={"scores": scores, "fitted_models": fitted},
             signature=infer_signature(example[["meter_id"]], example), input_example=example[["meter_id"]],
-            pip_requirements=[f"mlflow=={mlflow.__version__}", f"pandas=={pd.__version__}"],
+            pip_requirements=[f"mlflow=={mlflow.__version__}", "pandas>=2.3,<4"],
         )
         version = mlflow.register_model(logged.model_uri, MODEL, tags={
             "training_run_id": run_id, "registration_run_id": registration.info.run_id,
+            "model_format": MODEL_FORMAT,
             "git_commit": evidence.get("provenance", {}).get("code_commit") or "",
             "data_version": evidence["promotion_evidence"]["candidate"]["data_version"],
         })
