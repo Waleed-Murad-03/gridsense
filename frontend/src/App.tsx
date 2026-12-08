@@ -2,7 +2,8 @@ import AnomalyPage from "./features/anomaly/AnomalyPage";
 import ForecastPage from "./features/forecast/ForecastPage";
 import KnowledgePage from "./features/knowledge/KnowledgePage";
 import OperationsConsole from "./features/agent/OperationsConsole";
-
+import LoginPage from "./features/platform/LoginPage";
+import { clearSession, getAccessToken, getSession } from "./shared/api/token";
 const modules = [
   { name: "Platform and MLOps", owner: "Waleed", folder: "services/platform" },
   {
@@ -35,7 +36,16 @@ const modules = [
   },
 ];
 
+function logout() {
+  clearSession();
+  window.location.assign("/");
+}
+
 function App() {
+  // Nobody logged in (and no dev token): show the login screen first.
+  if (getAccessToken() === null) return <LoginPage />;
+  const session = getSession();
+
   // No router yet: each panel lives at its own path.
   if (window.location.pathname.startsWith("/anomalies")) return <AnomalyPage />;
   if (window.location.pathname.startsWith("/forecast")) return <ForecastPage />;
@@ -48,7 +58,23 @@ function App() {
     <div className="min-h-screen">
       <header className="bg-esy-dark grid-motif">
         <div className="container-page py-20">
-          <p className="eyebrow">Esyasoft capstone</p>
+          <div className="flex items-center justify-between">
+            <p className="eyebrow">Esyasoft capstone</p>
+            {session && (
+              <div className="flex items-center gap-3 text-sm text-white/80">
+                <span>
+                  {session.username} ({session.role})
+                </span>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={logout}
+                >
+                  Log out
+                </button>
+              </div>
+            )}
+          </div>
           <h1 className="mt-3 text-5xl font-bold text-white">GridSense</h1>
           <p className="mt-4 max-w-xl text-lg text-white/70">
             One control-room system for an electricity company, built by our
