@@ -42,7 +42,10 @@ def ready(request: Request, user: User = Depends(current_user)):
             checks[f"accuracy_{window}"] = f"failed: {reason}"
     failed = [k for k, v in checks.items() if v != "ok"]
     if failed:
-        raise APIError(503, "not_ready", f"not ready: {', '.join(failed)}", extra={"checks": checks})
+        message = f"not ready: {', '.join(failed)}"
+        if "forecaster" in failed:
+            message = f"model not loaded; {message}"       # the clearest reason first
+        raise APIError(503, "not_ready", message, extra={"checks": checks})
     return Readiness(status="ready", checks=checks)
 
 
