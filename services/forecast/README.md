@@ -136,6 +136,8 @@ The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
 | `FORECAST_MODEL_VERSION` | The model that makes the forecasts | `lstm-v1-full` |
 | `FORECAST_SCORED_MODEL_VERSION` | The model whose test scores the accuracy route shows | `lstm-v1` |
 | `FORECAST_DATA_DIR` | The processed data | `data/processed/forecast` |
+| `FORECAST_MODEL_SOURCE` | `folder`: load `FORECAST_MODEL_VERSION` from `FORECAST_MODEL_DIR`. `registry`: load the **champion** of `gridsense-forecast` from MLflow (see "Model registry") | `folder` |
+| `MLFLOW_TRACKING_URI` | The MLflow store with the registry | `sqlite:///services/forecast/mlflow.db` (local, not in git) |
 | `FORECAST_AS_OF` | The service's "now": the forecast time, with a time zone, at 00:00, 06:00, 12:00 or 18:00 India time, e.g. `2024-09-29T00:00+05:30` | Empty = **the last midnight in the data with 24 h of weather**: 30 Sep 2024 00:00 India time |
 
 **Why `FORECAST_AS_OF`:**
@@ -301,6 +303,44 @@ Only the store changes. The job, the forecast code and the tests of the forecast
 |---|---|---|---|
 | `lstm-v1` | 2 Jan 2023 – 31 Mar 2024 | Yes: test WAPE 3.39%; rolling-origin mean 3.38% | The source of **all reported accuracy** |
 | `lstm-v1-full` | 2 Jan 2023 – 29 Sep 2024 | **No**: no unseen data is left | Production (the trainers' Oct–Dec 2024 test) |
+
+## Model registry (MLflow)
+
+Both versions are registered in MLflow as **`gridsense-forecast`**, with two aliases: **`champion`** (the version in use) and **`challenger`** (a new version being checked). Each version records its training run, git commit and data version (a hash of `forecast_table.csv.gz`).
+
+| Registry version | Model | Alias |
+|---|---|---|
+| 1 | `lstm-v1` (scored) | – |
+| 2 | `lstm-v1-full` (production) | **champion** |
+
+**`lstm-v1-full` became champion by a one-time setup step, not by the gate.** It was trained on all data, so it cannot be scored. Its reference WAPE on the gate's holdout is `lstm-v1`'s, **3.37%** (same settings, and `lstm-v1` never saw the holdout).
+
+**Commands** (from `services/forecast`, venv active; they use `MLFLOW_TRACKING_URI`, default the local `mlflow.db`):
+
+```powershell
+python -m app.registry status                                       # versions, aliases, gate results
+python -m app.registry setup                                        # ONE-TIME (done 8 Dec 2026): lstm-v1-full -> champion
+python -m app.registry register --run-name <new MLflow run>         # a new version
+python -m app.registry train-holdback --version N --out models/holdback-vN   # about 20 min
+python -m app.registry gate --version N --holdback models/holdback-vN        # PASS or FAIL with reasons
+python -m app.registry promote --version N                          # only if the gate passed
+python -m app.registry rollback                                     # champion back to the version it replaced
+```
+
+Exit status: 0 = done (the gate passed), 1 = refused or the gate failed, 2 = could not run.
+
+**The gate** (numbers in [`gate.toml`](gate.toml), rule in `app/registry/gate.py`). A challenger is promoted only if:
+- its **hold-back copy** (same settings, trained without the last 4 weeks, 2–29 Sep 2024) beats **Ridge** on those weeks
+- its WAPE there is at most **0.10 points** worse than the champion's
+- its forecasts have **24 values**, none missing or negative
+- it fits the **speed budget** (50 ms for 12 feeders × 24 h) and the **size budget** (5 MB)
+- its training run, data version and git commit are **recorded in MLflow**
+
+The margin and both budgets still need agreeing with the team; `gate.toml` marks them `TEAM`.
+
+**Release:** register → train-holdback → gate → promote → restart the service with `FORECAST_MODEL_SOURCE=registry` → check `/ready` and `/model-info` (it shows `registry_version` and `registry_alias`). **Rollback:** `python -m app.registry rollback`, then restart.
+
+**Default is `folder`,** so the current setup and Docker keep working without an MLflow server. With `registry` on and no champion (or no MLflow), the service still starts, but `/ready` says not ready and forecasts give 503.
 
 ## Reproduction check (6 Dec 2026)
 
