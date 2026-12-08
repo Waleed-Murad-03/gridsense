@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 import { useAccuracy, useActuals, useForecast, useForecastSummary } from "./api/hooks";
-import { usingDevToken } from "./api/token";
 import type { AccuracyWindow, ActualPoint } from "./api/types";
 import { AccuracyCards, WindowToggle } from "./components/AccuracyCards";
 import { FeederSelector } from "./components/FeederSelector";
@@ -118,16 +117,6 @@ export function ForecastExplorer() {
       </header>
 
       <main className="container-page flex flex-col gap-6 py-8">
-        {usingDevToken() ? (
-          <DegradedNotice title="Development sign-in">
-            Using the development token from <code>VITE_FORECAST_DEV_TOKEN</code>. The real Platform login is not built yet.
-          </DegradedNotice>
-        ) : (
-          <DegradedNotice title="No sign-in token configured">
-            Set <code>VITE_FORECAST_DEV_TOKEN</code> in <code>frontend/.env.local</code> and restart the dev server. Until then the service answers 401.
-          </DegradedNotice>
-        )}
-
         <div className="flex flex-wrap items-end gap-4">
           <FeederSelector value={feeder} onChange={setFeeder} />
         </div>

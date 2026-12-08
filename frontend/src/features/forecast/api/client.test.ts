@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import "../test/utils";
 import { jsonResponse } from "../test/utils";
 import { ApiError, apiGet } from "./client";
+import { logIn } from "../../../shared/test/session";
 
 function stubFetch(response: Response | Error) {
   const fetchMock = vi.fn(async () => {
@@ -15,8 +16,7 @@ function stubFetch(response: Response | Error) {
 
 describe("apiGet", () => {
   it("sends the token only in the Authorization header, never in the URL", async () => {
-    vi.stubEnv("VITE_DEV_API_TOKEN", "");
-    vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "secret.token.value");
+    logIn("operator", "secret.token.value");
     const fetchMock = stubFetch(jsonResponse({ ok: 1 }));
     await expect(apiGet<{ ok: number }>("/api/v1/forecast/F01")).resolves.toEqual({ ok: 1 });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]; // fetch(url, init)
@@ -25,9 +25,8 @@ describe("apiGet", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer secret.token.value");
   });
 
-  it("sends no Authorization header when no token is set", async () => {
-    vi.stubEnv("VITE_DEV_API_TOKEN", "");
-    vi.stubEnv("VITE_FORECAST_DEV_TOKEN", "");
+  it("sends no Authorization header when nobody is logged in", async () => {
+    sessionStorage.clear();
     const fetchMock = stubFetch(jsonResponse({}));
     await apiGet("/x");
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];

@@ -3,14 +3,20 @@ import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
+import { logIn } from "../../../shared/test/session";
 import type { Accuracy, ActualPoint, Actuals, Forecast, ForecastSummary } from "../api/types";
+
+// Every forecast test starts logged in as an operator.
+beforeEach(() => {
+  logIn("operator", "dev.token.here");
+});
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
 

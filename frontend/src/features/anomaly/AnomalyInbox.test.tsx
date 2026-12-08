@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { todayInKolkata } from "./components/inspectionDate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { logIn } from "../../shared/test/session";
 import { AnomalyInbox } from "./AnomalyInbox";
 import type { AnomalyItem, FeedbackRequest, FeedbackStatus, InspectionOutcome, MeterHistoryDay } from "./types";
 
@@ -73,7 +74,7 @@ function mockApi(options: {
   historyResponse?: () => Promise<Response>;
   feedbackResponse?: () => Promise<Response>;
 } = {}) {
-  vi.stubEnv("VITE_DEV_API_TOKEN", "operator-test-token");
+  logIn("operator", "operator-test-token");
   const savedFeedback = new Map<string, FeedbackStatus>();
   const calls: {
     lists: string[];
@@ -178,9 +179,9 @@ function mockApi(options: {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
 

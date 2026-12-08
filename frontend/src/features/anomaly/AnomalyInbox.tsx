@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import "./AnomalyInbox.css";
-import { usingDevToken } from "../../shared/api/token";
 import {
   useAnomalies,
   useAnomalyDetail,
@@ -116,17 +115,6 @@ export function AnomalyInbox() {
         </header>
 
         <section className="anomaly-content">
-          {usingDevToken() ? (
-            <div className="anomaly-auth-note">
-              Development bearer token is configured. Use an operator token for inspection actions.
-            </div>
-          ) : (
-            <div className="anomaly-auth-note">
-              No development bearer token is configured. Set <code>VITE_DEV_API_TOKEN</code> in
-              <code> frontend/.env.local</code>; protected API requests will return 401 without it.
-            </div>
-          )}
-
           <AnomalyFilters
             feeders={feederOptions}
             feederId={feederId}

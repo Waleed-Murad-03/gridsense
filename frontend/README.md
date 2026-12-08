@@ -36,11 +36,8 @@ API on port 8002, then start Vite from `frontend`. The Vite development proxy
 forwards `/anomaly-api/*` to `http://127.0.0.1:8002`; set `ANOMALY_API_URL` in
 the shell before starting Vite to use a different backend address.
 
-Copy `.env.example` to `.env.local` and set `VITE_DEV_API_TOKEN` to a valid
-operator bearer token from the Platform service. For local token generation
-and signing-secret setup, follow the Anomaly API instructions in
-`services/anomaly/README.md`. The older `VITE_FORECAST_DEV_TOKEN` remains
-supported for the Forecast Explorer.
+Sign in on the console first: every panel sends the login token from the
+platform service.
 
 The Inbox shows the global inspection queue. For capacity below 20, it fills
 every place by rank. At capacity 20 or above, it reserves up to five random
