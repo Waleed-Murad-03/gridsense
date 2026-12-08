@@ -92,6 +92,21 @@ class PostgresFeedbackRepository:
         except psycopg.Error:
             raise FeedbackRepositoryError("could not read inspection feedback from PostgreSQL") from None
 
+    def latest_outcomes(self, meter_ids: list[str]) -> list[dict[str, Any]]:
+        try:
+            with self._connect() as connection:
+                return connection.execute(
+                    """
+                    SELECT DISTINCT ON (meter_id) meter_id, outcome, inspected_on
+                    FROM inspection_labels WHERE meter_id = ANY(%s)
+                    ORDER BY meter_id, inspected_on DESC NULLS LAST,
+                             created_at DESC NULLS LAST, inspection_id DESC
+                    """,
+                    (meter_ids,),
+                ).fetchall()
+        except psycopg.Error:
+            raise FeedbackRepositoryError("could not read saved inspection outcomes") from None
+
     def _connect(self) -> psycopg.Connection[dict[str, Any]]:
         connection = psycopg.connect(
             self._database_url,

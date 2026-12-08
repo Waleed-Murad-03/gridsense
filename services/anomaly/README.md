@@ -124,6 +124,13 @@ readiness return 503. Existing SQLite feedback stays in its original file.
 PostgreSQL rows with an unknown submission time are excluded from historical
 training runs that require proof the label was available by the cutoff.
 
+The Inbox reads saved outcomes with `GET /api/v1/anomalies/feedback-status`.
+Pass one to 200 `meter_ids` query parameters, one per meter. The operator-only
+response includes the latest saved outcome for each matching meter. The query
+uses the inspection date first, then the submission time and inspection ID
+to break ties. Unknown dates and submission times sort last. The Inbox
+refreshes these statuses after saving feedback or reopening the page.
+
 The feedback route uses the same API schema for both storage backends.
 `StubScoreRepository` remains injectable with
 `create_app(score_repository=...)` for isolated tests. See

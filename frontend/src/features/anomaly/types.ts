@@ -5,6 +5,8 @@
   DailyHistoryPoint,
   FeedbackRequest,
   FeedbackResponse,
+  FeedbackStatus,
+  FeedbackStatusList,
   MeterHistory,
   MeterHistoryDay,
 } from "./api/contract.generated";

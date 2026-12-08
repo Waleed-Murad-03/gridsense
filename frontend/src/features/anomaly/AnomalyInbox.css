@@ -84,7 +84,6 @@
 }
 
 .anomaly-auth-note,
-.anomaly-status-note,
 .anomaly-detail-hint {
   margin: 0;
   color: #566273;
@@ -336,10 +335,6 @@
 
 .anomaly-muted {
   color: #64748b;
-}
-
-.anomaly-status-note {
-  margin-top: 8px;
 }
 
 .anomaly-detail-panel {

@@ -4,6 +4,7 @@ import type {
   AnomalyList,
   FeedbackRequest,
   FeedbackResponse,
+  FeedbackStatusList,
   MeterHistory,
   ModelInfo,
 } from "../types";
@@ -58,4 +59,13 @@ export function submitInspectionFeedback(
     feedback,
     { baseUrl: anomalyBaseUrl },
   );
+}
+
+export function getFeedbackStatuses(meterIds: string[], signal?: AbortSignal): Promise<FeedbackStatusList> {
+  const query = new URLSearchParams();
+  for (const meterId of meterIds) query.append("meter_ids", meterId);
+  return apiGet<FeedbackStatusList>(`/api/v1/anomalies/feedback-status?${query}`, {
+    baseUrl: anomalyBaseUrl,
+    signal,
+  });
 }

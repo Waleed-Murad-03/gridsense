@@ -2,7 +2,6 @@ import type { AnomalyDetail, AnomalyItem } from "../types";
 import { ApiErrorState, DegradedState, LoadingState } from "./ApiState";
 import { ConsumptionHistoryChart } from "./ConsumptionHistoryChart";
 import { InspectionActions } from "./InspectionActions";
-import type { SessionFeedback } from "./AnomalyRankingTable";
 
 function formatFeatureName(name: string) {
   return name.replaceAll("_", " ");
@@ -22,7 +21,6 @@ export function MeterDetailPanel({
   isError,
   error,
   onRetry,
-  onFeedbackRecorded,
 }: {
   meterId: string | null;
   selectedItem?: AnomalyItem;
@@ -31,7 +29,6 @@ export function MeterDetailPanel({
   isError: boolean;
   error: unknown;
   onRetry: () => void;
-  onFeedbackRecorded: (meterId: string, value: SessionFeedback) => void;
 }) {
   if (!meterId) {
     return (
@@ -99,16 +96,7 @@ export function MeterDetailPanel({
             <ConsumptionHistoryChart meterId={meterId} />
           </div>
 
-          <InspectionActions
-            key={meterId}
-            meterId={meterId}
-            onRecorded={(outcome, result) =>
-              onFeedbackRecorded(meterId, {
-                outcome,
-                labelId: result.label_id ?? result.inspection_id,
-              })
-            }
-          />
+          <InspectionActions key={meterId} meterId={meterId} />
         </>
       )}
     </section>

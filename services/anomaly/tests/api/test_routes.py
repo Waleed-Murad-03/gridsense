@@ -236,6 +236,7 @@ def test_feedback_requires_idempotency_fields(operator_client):
     [
         ("get", BASE, {}),
         ("get", f"{BASE}/M000346", {}),
+        ("get", f"{BASE}/feedback-status?meter_ids=M000346", {}),
         ("post", f"{BASE}/M000346/feedback", {"json": FEEDBACK}),
     ],
 )
@@ -249,6 +250,7 @@ def test_every_anomaly_route_requires_auth(client, method, path, kwargs):
     [
         ("get", BASE, {}),
         ("get", f"{BASE}/M000346", {}),
+        ("get", f"{BASE}/feedback-status?meter_ids=M000346", {}),
         ("post", f"{BASE}/M000346/feedback", {"json": FEEDBACK}),
     ],
 )

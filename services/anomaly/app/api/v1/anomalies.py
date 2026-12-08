@@ -2,9 +2,11 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Response
+from pydantic import StringConstraints
 
 from app.api.deps import (
     get_anomaly_service,
+    get_feedback_repository,
     get_feedback_service,
     get_history_repository,
     get_score_repository,
@@ -17,6 +19,7 @@ from app.schemas.anomaly import (
     ErrorOut,
     FeedbackIn,
     FeedbackOut,
+    FeedbackStatusList,
     MeterHistoryOut,
 )
 from app.services.anomaly_service import (
@@ -26,7 +29,7 @@ from app.services.anomaly_service import (
 )
 from app.services.exceptions import FeedbackConflictError
 from app.services.feedback_service import FeedbackService
-from app.repositories.feedback_repository import FeedbackRepositoryError
+from app.repositories.feedback_repository import FeedbackRepository, FeedbackRepositoryError
 from app.repositories.history_repository import MeterHistoryRepository
 from app.repositories.score_repository import ScoreRepository
 
@@ -97,6 +100,28 @@ def list_anomalies(
     except ScoreTimestampUnavailableError as exc:
         raise APIError(422, "validation_error", str(exc)) from None
     return AnomalyListOut(**result)
+
+
+@router.get(
+    "/feedback-status",
+    response_model=FeedbackStatusList,
+    responses={**ERRORS, 503: {"description": "Feedback storage unavailable", "model": ErrorOut}},
+    summary="Latest saved inspection outcomes for the requested meters",
+)
+def feedback_status(
+    meter_ids: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^M\d{6}$")]],
+        Query(min_length=1, max_length=200),
+    ],
+    response: Response,
+    user: Annotated[User, Depends(operator_required)],
+    feedback: Annotated[FeedbackRepository, Depends(get_feedback_repository)],
+) -> FeedbackStatusList:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return FeedbackStatusList(items=feedback.latest_outcomes(meter_ids))
+    except FeedbackRepositoryError as exc:
+        raise APIError(503, "feedback_storage_unavailable", str(exc)) from None
 
 
 @router.get(

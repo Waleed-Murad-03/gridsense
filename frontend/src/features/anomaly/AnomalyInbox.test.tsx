@@ -6,7 +6,7 @@ import { todayInKolkata } from "./components/inspectionDate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AnomalyInbox } from "./AnomalyInbox";
-import type { AnomalyItem, InspectionOutcome, MeterHistoryDay } from "./types";
+import type { AnomalyItem, FeedbackRequest, FeedbackStatus, InspectionOutcome, MeterHistoryDay } from "./types";
 
 const ITEMS = [
   {
@@ -71,12 +71,15 @@ function mockApi(options: {
   postResponse?: () => Promise<Response>;
   history?: MeterHistoryDay[];
   historyResponse?: () => Promise<Response>;
+  feedbackResponse?: () => Promise<Response>;
 } = {}) {
   vi.stubEnv("VITE_DEV_API_TOKEN", "operator-test-token");
+  const savedFeedback = new Map<string, FeedbackStatus>();
   const calls: {
     lists: string[];
-    posts: { path: string; body: Record<string, unknown> }[];
-  } = { lists: [], posts: [] };
+    feedbackReads: string[][];
+    posts: { path: string; body: FeedbackRequest }[];
+  } = { lists: [], feedbackReads: [], posts: [] };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -113,6 +116,14 @@ function mockApi(options: {
         });
       }
 
+      if (path === "/api/v1/anomalies/feedback-status") {
+        const ids = url.searchParams.getAll("meter_ids");
+        calls.feedbackReads.push(ids);
+        return options.feedbackResponse?.() ?? jsonResponse({
+          items: ids.flatMap((id) => savedFeedback.get(id) ?? []),
+        });
+      }
+
       const detailMatch = /^\/api\/v1\/anomalies\/(M\d{6})$/.exec(path);
       if (detailMatch) {
         const item = (options.items ?? ITEMS).find(
@@ -140,16 +151,21 @@ function mockApi(options: {
 
       const feedbackMatch = /^\/api\/v1\/anomalies\/(M\d{6})\/feedback$/.exec(path);
       if (feedbackMatch && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const body = JSON.parse(String(init.body)) as FeedbackRequest;
         calls.posts.push({ path, body });
-        if (options.postResponse) return options.postResponse();
-        return jsonResponse({
+        const response = await (options.postResponse?.() ?? jsonResponse({
           inspection_id: "label-123",
           label_id: "label-123",
           status: "recorded",
           created: options.postCreated ?? true,
           used_for_training: body.outcome !== "access_denied",
-        });
+        }));
+        if (response.ok) {
+          savedFeedback.set(feedbackMatch[1], {
+            meter_id: feedbackMatch[1], outcome: body.outcome, inspected_on: body.inspected_on,
+          });
+        }
+        return response;
       }
       return jsonResponse(
         { code: "not_found", message: "route not found", request_id: "request-404" },
@@ -186,7 +202,7 @@ describe("AnomalyInbox", () => {
     expect(screen.getByText("peer z", { selector: "dt" })).toBeInTheDocument();
     expect(await screen.findByText("No historical readings are available for this meter.")).toBeInTheDocument();
     expect(screen.getByLabelText("Scored since (IST)")).toBeEnabled();
-    expect(within(firstRow).getByText("No feedback in this session")).toBeInTheDocument();
+    expect(await within(firstRow).findByText("No saved feedback")).toBeInTheDocument();
   });
 
   it("only offers confirmed anomaly and false positive feedback", async () => {
@@ -325,10 +341,10 @@ describe("AnomalyInbox", () => {
   });
 
   it.each(outcomes)(
-    "confirms and submits $outcome feedback, then updates the current session status",
+    "confirms and submits $outcome feedback, then reloads the saved status",
     async ({ outcome, button, tableStatus }) => {
       const calls = mockApi();
-      renderInbox();
+      const inbox = renderInbox();
       await screen.findByRole("heading", { name: "M000001 · household · F01" });
       await userEvent.click(screen.getByRole("button", { name: button }));
 
@@ -352,8 +368,32 @@ describe("AnomalyInbox", () => {
       expect(await within(row).findByText(tableStatus)).toBeInTheDocument();
       expect(screen.getByText("Feedback saved.")).toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(calls.feedbackReads[0]).toEqual(["M000001", "M000007"]);
+
+      inbox.unmount();
+      renderInbox();
+      const reloadedRow = await screen.findByRole("row", { name: /M000001/ });
+      expect(await within(reloadedRow).findByText(tableStatus)).toBeInTheDocument();
+      expect(screen.queryByText("Feedback saved.")).not.toBeInTheDocument();
     },
   );
+
+  it("keeps the queue usable when saved inspection status is unavailable", async () => {
+    const feedbackResponse = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        code: "feedback_storage_unavailable", message: "Storage unavailable", request_id: "feedback-503",
+      }, 503))
+      .mockImplementationOnce(async () => jsonResponse({ items: [] }));
+    mockApi({ feedbackResponse });
+    renderInbox();
+
+    const alert = await screen.findByRole("alert");
+    const row = screen.getByRole("row", { name: /M000001/ });
+    expect(within(row).getByText("Status unavailable")).toBeInTheDocument();
+    expect(within(row).queryByText("No saved feedback")).not.toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await within(row).findByText("No saved feedback")).toBeInTheDocument();
+  });
 
   it("defaults inspection dates at Kolkata midnight", () => {
     expect(todayInKolkata(new Date("2024-09-30T18:29:59Z"))).toBe("2024-09-30");
