@@ -1,0 +1,24 @@
+# Never copied into the image: secrets, local stores, models, data, tests and dev files.
+# Models and data are mounted at run time instead (see README.md, "Running in Docker").
+.env
+.env.*
+!.env.example
+.venv
+.local
+models
+data
+*.pt
+*.npz
+*.csv
+*.csv.gz
+mlflow.db
+mlruns
+mlartifacts
+tests
+notebooks
+reports
+docs
+.pytest_cache
+__pycache__
+**/__pycache__
+*.pyc
