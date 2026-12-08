@@ -104,6 +104,7 @@ class TriageService:
                 ok=record.ok,
                 result=record.result,
                 duration_ms=record.duration_ms,
+                ts=record.ts,
             )
             for number, record in enumerate(ctx.trace, start=1)
         ]
@@ -129,6 +130,7 @@ class TriageService:
         ]
         for run in pending[:5]:
             plan = run.plan
+            run.priority_breakdown = plan.priority_breakdown
             lines.append(
                 f"{run.priority_band} {run.run_id}: {plan.action} on {plan.feeder_id or 'unknown feeder'}"
                 f" - {plan.situation[:120]}"

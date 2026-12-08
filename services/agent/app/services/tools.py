@@ -1,6 +1,6 @@
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable
 
 from langchain_core.tools import tool
@@ -20,6 +20,7 @@ class ToolCallRecord:
     ok: bool
     result: dict
     duration_ms: int
+    ts: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 @dataclass
