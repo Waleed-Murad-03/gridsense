@@ -121,13 +121,13 @@ def setup_first_champion(c, cfg: GateConfig, scored_run_id: str, full_run_id: st
     scored = register_run(c, cfg, scored_run_id, role="scored: all reported accuracy comes from this version")
     full = register_run(c, cfg, full_run_id, role="production: trained on all data, cannot be scored")
     name = cfg.registered_model
-    c.set_registered_model_alias(name, CHAMPION, full.version)
+    c.set_registered_model_alias(name, CHAMPION, str(full.version))
     for k, v in {"champion_reason": FIRST_CHAMPION_NOTE, "champion_reference_wape": f"{reference_wape:.4f}",
                  "champion_reference_holdout": cfg.holdout_version,
                  "champion_reference_from": f"version {scored.version} ({scored.tags.get('model_version')})",
                  "previous_champion": "", "promoted_at": _now()}.items():
-        c.set_model_version_tag(name, full.version, k, v)
-    return scored, c.get_model_version(name, full.version)
+        c.set_model_version_tag(name, str(full.version), k, v)
+    return scored, c.get_model_version(name, str(full.version))
 
 
 def champion_reference_wape(c, cfg: GateConfig) -> float | None:
@@ -169,16 +169,16 @@ def promote(c, cfg: GateConfig, version: str):
         raise RegistryError(f"version {version} was gated on {mv.tags.get('gate.holdout_version')!r}, "
                             f"but gate.toml now uses {cfg.holdout_version!r}; run the gate again")
     old = by_alias(c, name, CHAMPION)
-    if old is not None and old.version == version:
+    if old is not None and str(old.version) == version:
         raise RegistryError(f"version {version} is already the champion")
     c.set_registered_model_alias(name, CHAMPION, version)
-    for k, v in {"previous_champion": old.version if old else "", "promoted_at": _now(),
+    for k, v in {"previous_champion": str(old.version) if old else "", "promoted_at": _now(),
                  "champion_reason": "passed the gate",
                  "champion_reference_wape": mv.tags.get("gate.holdout_wape", ""),
                  "champion_reference_holdout": cfg.holdout_version}.items():
         c.set_model_version_tag(name, version, k, v)
     challenger = by_alias(c, name, CHALLENGER)
-    if challenger is not None and challenger.version == version:
+    if challenger is not None and str(challenger.version) == version:
         c.delete_registered_model_alias(name, CHALLENGER)
     return old, c.get_model_version(name, version)
 
@@ -194,7 +194,7 @@ def rollback(c, cfg: GateConfig):
         raise RegistryError(f"version {current.version} ({current.tags.get('model_version')}) was the first "
                             "champion; there is no earlier version to roll back to")
     c.set_registered_model_alias(name, CHAMPION, previous)
-    c.set_model_version_tag(name, current.version, "rolled_back_at", _now())
+    c.set_model_version_tag(name, str(current.version), "rolled_back_at", _now())
     return current, c.get_model_version(name, previous)
 
 
