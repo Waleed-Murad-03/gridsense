@@ -330,7 +330,7 @@ python -m app.registry rollback                                     # champion b
 Exit status: 0 = done (the gate passed), 1 = refused or the gate failed, 2 = could not run.
 
 **The gate** (brief section 8.1; numbers in [`gate.toml`](gate.toml), rule in `app/registry/gate.py`). A challenger is promoted only if **all** of these hold:
-- **Better than the champion by at least delta** on the fixed holdout (the last 4 full weeks, 2–29 Sep 2024): `WAPE_new <= (1 - delta) × WAPE_champion`, with **delta = 0.02**. Against today's champion reference of 3.372% that means **3.305% or lower**; an equal score fails.
+- **Better than the champion by at least delta** on the fixed holdout (the last 4 full weeks, 2–29 Sep 2024): `WAPE_new <= (1 - delta) × WAPE_champion`, with **delta = 0.02**. Against today's champion reference of 3.372% (3.3719% unrounded) that means **3.304% or lower**; an equal score fails.
 - **Extra rule:** its hold-back copy (same settings, trained without the holdout weeks) also **beats Ridge** trained on the same data.
 - **Sanity:** 24 values per forecast, none missing or negative, on the holdout **and on 3 real edge-case days**:
   - F10 on 22 Nov 2023, its first forecast after the 120-hour gap

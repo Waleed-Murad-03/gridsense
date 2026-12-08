@@ -265,7 +265,7 @@ One model serves all 12 feeders (42,913 weights).
 | Check | Rule | Why this number |
 |---|---|---|
 | Fixed, versioned holdout | the last 4 full weeks, 2–29 Sep 2024 (India dates); every result records the dates, the label and a holdout id (a hash of the dates and of `forecast_table.csv.gz`) | the newest data; a decision can be replayed, and a data change is caught |
-| Better than the champion | `WAPE_new <= (1 - delta) × WAPE_champion`, **delta = 0.02**: today at most 3.305% against 3.372%; an equal score fails | 2% of 3.37% is about 0.07 points, about my tuning noise of 0.08, so the improvement has to be real |
+| Better than the champion | `WAPE_new <= (1 - delta) × WAPE_champion`, **delta = 0.02**: today at most 3.304% against 3.372%; an equal score fails | 2% of 3.37% is about 0.07 points, about my tuning noise of 0.08, so the improvement has to be real |
 | Beats Ridge (extra rule) | hold-back WAPE lower than Ridge trained on the same data | Ridge is the best baseline (4.67% on this holdout) |
 | Sanity | 24 values per forecast, none missing, none negative, on the holdout | the output contract |
 | Edge cases | the same, on real days where forecasts are most likely to break: F10 on 22 Nov 2023 (first window after its 120-hour gap), Diwali 12 Nov 2023, the hottest day 20 May 2024 (39.5 °C) | "stable on edge cases" |
