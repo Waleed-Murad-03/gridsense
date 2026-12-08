@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -27,6 +28,9 @@ class ScoreRepository(Protocol):
     @property
     def is_stub(self) -> bool: ...
 
+    @property
+    def readings_through(self) -> date | None: ...
+
     def list_scores(
         self,
         feeder_id: str | None,
@@ -40,6 +44,8 @@ class ScoreRepository(Protocol):
 
 class StubScoreRepository:
     """Serve fixed scores and keep feedback in memory for this process only."""
+
+    readings_through = None
 
     def __init__(self) -> None:
         self._scores = get_score_records()
@@ -99,6 +105,7 @@ class CsvScoreRepository:
         flags_csv_path: Path | str | None = None,
         *,
         registry_version: str | None = None,
+        report_path: Path | str | None = None,
     ) -> None:
         self._score_csv_path = Path(score_csv_path)
         self._meter_csv_path = Path(meter_csv_path)
@@ -157,6 +164,8 @@ class CsvScoreRepository:
         self._scores.sort(key=lambda row: row["rank"])
         self._model_version = next(iter(score_rows.values()))["model_version"]
         self._run_id = next(iter(score_rows.values()))["run_id"]
+        report = Path(report_path) if report_path is not None else self._score_csv_path.with_name("report.json")
+        self._readings_through = self._load_readings_through(report)
 
     @property
     def model_version(self) -> str:
@@ -169,6 +178,23 @@ class CsvScoreRepository:
     @property
     def run_id(self) -> str:
         return self._run_id
+
+    @property
+    def readings_through(self) -> date | None:
+        return self._readings_through
+
+    def _load_readings_through(self, path: Path) -> date | None:
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(report, dict) or report.get("run_id") != self._run_id:
+                LOGGER.warning("Anomaly score report does not match the loaded score run")
+                return None
+            return date.fromisoformat(report["scoring_as_of"])
+        except FileNotFoundError:
+            return None
+        except (OSError, KeyError, TypeError, ValueError):
+            LOGGER.warning("Anomaly score report has no valid readings cutoff")
+            return None
 
     def list_scores(
         self,

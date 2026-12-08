@@ -203,6 +203,7 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
         assert client.get("/ready").raise_for_status().json()["status"] == "ready"
         ranked = client.get(BASE, params={"top_k": 25}, headers=auth).raise_for_status().json()
         assert len(ranked["items"]) == 25
+        assert ranked["readings_through"] == "2024-12-31"
         assert {item["run_id"] for item in ranked["items"]} == {report["run_id"]}
         days = client.get(f"{BASE}/{feedback_meter}/history", headers=auth).raise_for_status().json()["days"]
         assert len(days) == 31 and days[-1]["day"] == "2024-12-31"

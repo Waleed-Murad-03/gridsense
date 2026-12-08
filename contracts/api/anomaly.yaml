@@ -301,6 +301,10 @@ components:
           items:
             $ref: '#/components/schemas/Anomaly'
         model_version: *id001
+        readings_through:
+          type: string
+          format: date
+          description: Inclusive IST readings cutoff of the published scoring run.
     AnomalyDetail:
       type: object
       required: [meter_id]

@@ -41,8 +41,10 @@ or MLflow.
    `services/anomaly`. That test creates and removes a unique schema on the
    test database.
 
-Release approved scores, flags, and history as one bundle by updating the
-configured paths and restarting. Verify readiness, serving version,
+Release approved scores, flags, history, and `report.json` as one bundle by
+updating the configured paths and restarting. The Inbox reads the inclusive
+`scoring_as_of` date from the report beside the score CSV when its `run_id`
+matches. Verify readiness, serving version,
 rankings, and history. For rollback, restore the previous approved bundle
 and restart. Feedback storage persists through model releases.
 

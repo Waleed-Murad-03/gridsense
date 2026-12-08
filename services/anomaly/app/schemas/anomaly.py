@@ -63,6 +63,9 @@ class AnomalyListOut(BaseModel):
     )
     items: list[AnomalyItem] = Field(examples=[[]])
     model_version: str = Field(default=None, examples=["stub-0.1.0"])
+    readings_through: date = Field(
+        default=None, description="Inclusive IST readings cutoff of the published scoring run.",
+    )
 
 
 class DailyHistoryPoint(BaseModel):
