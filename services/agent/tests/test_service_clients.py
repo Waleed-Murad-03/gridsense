@@ -78,3 +78,45 @@ def test_bad_question_is_rejected(clients, question):
 def test_default_client_has_a_timeout():
     clients = ServiceClients("http://a", "http://b", "http://c")
     assert clients._http.timeout.read == TOOL_TIMEOUT_SECONDS
+
+
+def test_calls_send_the_service_token():
+    seen = {}
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json={"items": []})
+
+    clients = ServiceClients(
+        "http://f",
+        "http://a",
+        "http://k",
+        http=httpx.Client(transport=httpx.MockTransport(capture)),
+        token=lambda: "tok-1",
+    )
+    clients.anomaly_flags("F03")
+    assert seen["auth"] == "Bearer tok-1"
+
+
+def test_rejected_token_gives_degraded_answer():
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"code": "http_401"})
+
+    clients = clients_with(httpx.Client(transport=httpx.MockTransport(refuse)))
+    answer = clients.forecast("F03")
+    assert answer.available is False
+    assert "401" in answer.note
+
+
+def test_service_token_is_an_operator_token(monkeypatch):
+    import jwt
+
+    from app.services.service_clients import service_token
+
+    secret = "test-secret-that-is-at-least-32-characters-long"
+    monkeypatch.setenv("JWT_SECRET", secret)
+    claims = jwt.decode(service_token(), secret, algorithms=["HS256"])
+    assert claims["sub"] == "agent-service"
+    assert claims["role"] == "operator"
+    monkeypatch.setenv("JWT_SECRET", "")
+    assert service_token() is None
