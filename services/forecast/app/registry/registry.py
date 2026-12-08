@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.settings import REPO_DIR
-from app.registry.gate import Evidence, GateConfig, GateResult
+from app.registry.gate import Evidence, GateConfig, GateResult, holdout_id
 
 CHAMPION, CHALLENGER = "champion", "challenger"
 EXPERIMENT = "gridsense-forecast"
@@ -130,10 +130,15 @@ def setup_first_champion(c, cfg: GateConfig, scored_run_id: str, full_run_id: st
     return scored, c.get_model_version(name, str(full.version))
 
 
-def champion_reference_wape(c, cfg: GateConfig) -> float | None:
-    """The champion's WAPE on the gate's holdout, or None when it has none for this holdout."""
+def champion_reference_wape(c, cfg: GateConfig, data_file: Path = DATA_FILE) -> float | None:
+    """The champion's WAPE on the gate's holdout, or None when it has none for this holdout.
+    A champion promoted by the gate also stores the holdout id; it must still match (same dates, same data).
+    The first champion (one-time setup) predates holdout ids and is matched by the holdout label."""
     champ = by_alias(c, cfg.registered_model, CHAMPION)
     if champ is None or champ.tags.get("champion_reference_holdout") != cfg.holdout_version:
+        return None
+    stored_id = champ.tags.get("champion_reference_holdout_id")
+    if stored_id and stored_id != holdout_id(cfg, data_file):
         return None
     try:
         return float(champ.tags["champion_reference_wape"])
@@ -147,18 +152,24 @@ def record_gate(c, cfg: GateConfig, version: str, evidence: Evidence, result: Ga
     tags = {"gate.result": "pass" if result.passed else "fail",
             "gate.reasons": "; ".join(result.reasons)[:4900] or "none",
             "gate.holdout_version": str(evidence.holdout_version),
+            "gate.holdout_id": str(evidence.holdout_id or ""),
+            "gate.holdout_first_day_ist": cfg.holdout_first_day_ist,
+            "gate.holdout_last_day_ist": cfg.holdout_last_day_ist,
+            "gate.delta": f"{cfg.delta:g}",
             "gate.holdout_wape": f"{evidence.holdout_wape:.4f}" if evidence.holdout_wape is not None else "",
             "gate.ridge_wape": f"{evidence.ridge_wape:.4f}" if evidence.ridge_wape is not None else "",
             "gate.champion_wape": f"{evidence.champion_wape:.4f}" if evidence.champion_wape is not None else "",
             "gate.inference_ms": f"{evidence.inference_ms:.2f}", "gate.model_bytes": str(evidence.model_bytes),
-            "gate.checked_at": _now()}
+            "gate.checked_at": _now(),
+            "gate.report": result.report()[:4900]}         # every check and its detail, to replay the decision
     for k, v in tags.items():
         c.set_model_version_tag(name, str(version), k, v)
     c.set_registered_model_alias(name, CHALLENGER, str(version))
 
 
-def promote(c, cfg: GateConfig, version: str):
-    """Move champion to `version`. Only a version that passed the gate on the current holdout.
+def promote(c, cfg: GateConfig, version: str, data_file: Path = DATA_FILE):
+    """Move champion to `version`. Only a version that passed the gate on the current holdout
+    (same label, same dates and same data: the holdout id must match). One alias move.
     Returns (previous champion or None, new champion)."""
     name, version = cfg.registered_model, str(version)
     mv = c.get_model_version(name, version)
@@ -168,6 +179,10 @@ def promote(c, cfg: GateConfig, version: str):
     if mv.tags.get("gate.holdout_version") != cfg.holdout_version:
         raise RegistryError(f"version {version} was gated on {mv.tags.get('gate.holdout_version')!r}, "
                             f"but gate.toml now uses {cfg.holdout_version!r}; run the gate again")
+    current_id = holdout_id(cfg, data_file)
+    if mv.tags.get("gate.holdout_id") != current_id:
+        raise RegistryError(f"version {version} was gated on holdout id {mv.tags.get('gate.holdout_id')!r}, "
+                            f"but the holdout dates or data now give {current_id!r}; run the gate again")
     old = by_alias(c, name, CHAMPION)
     if old is not None and str(old.version) == version:
         raise RegistryError(f"version {version} is already the champion")
@@ -175,7 +190,8 @@ def promote(c, cfg: GateConfig, version: str):
     for k, v in {"previous_champion": str(old.version) if old else "", "promoted_at": _now(),
                  "champion_reason": "passed the gate",
                  "champion_reference_wape": mv.tags.get("gate.holdout_wape", ""),
-                 "champion_reference_holdout": cfg.holdout_version}.items():
+                 "champion_reference_holdout": cfg.holdout_version,
+                 "champion_reference_holdout_id": current_id}.items():
         c.set_model_version_tag(name, version, k, v)
     challenger = by_alias(c, name, CHALLENGER)
     if challenger is not None and str(challenger.version) == version:
@@ -184,7 +200,8 @@ def promote(c, cfg: GateConfig, version: str):
 
 
 def rollback(c, cfg: GateConfig):
-    """Move champion back to the version the current champion replaced. Returns (from, to)."""
+    """One step: move the champion alias back to the version the current champion replaced.
+    Nothing is retrained or deleted. Returns (from, to)."""
     name = cfg.registered_model
     current = by_alias(c, name, CHAMPION)
     if current is None:

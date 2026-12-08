@@ -92,7 +92,8 @@ def cmd_gate(c, cfg, a):
     evidence = collect_evidence(folder, Path(a.holdback), mv.tags, R.champion_reference_wape(c, cfg), cfg)
     result = check_gate(evidence, cfg)
     R.record_gate(c, cfg, mv.version, evidence, result)
-    print(f"v{mv.version} ({mv.tags.get('model_version')}) on {cfg.holdout_version}")
+    print(f"v{mv.version} ({mv.tags.get('model_version')}) on {cfg.holdout_first_day_ist} to "
+          f"{cfg.holdout_last_day_ist} (holdout id {evidence.holdout_id}), delta {cfg.delta:g}")
     print(result.report())
     print(f"challenger -> v{mv.version}; gate result saved on the version")
     return 0 if result.passed else 1
