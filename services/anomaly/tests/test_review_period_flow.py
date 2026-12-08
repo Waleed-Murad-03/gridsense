@@ -151,6 +151,8 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
         "candidate.fit_inspection_models = partial(candidate.fit_inspection_models, forest_estimators=5); "
         "candidate.main()",
         "--as-of", "2024-10-31", "--cutoff", "2024-10-20",
+        "--scheduled", "--min-new-labels", "1", "--min-new-confirmed", "1",
+        "--shadow-db", str(tmp_path / "shadow.sqlite3"),
         "--inspection-capacity", "17",
         "--standard-readings", str(partitions),
         "--prep-dir", str(prepared), "--metadata-dir", str(raw),
@@ -171,7 +173,14 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
     assert report["supervised_trained"] and report["evaluation"]["supervised_evaluated"]
     assert len(report["training_inspection_ids"]) == 13 and inspection_id in report["training_inspection_ids"]
     assert late["inspection_id"] not in report["training_inspection_ids"]
-    assert report["new_labels"] == 13
+    assert report["new_labels"] == 1
+    run_python(
+        tmp_path, "-c",
+        "import mlflow, sys; client = mlflow.MlflowClient(tracking_uri=sys.argv[1], registry_uri=sys.argv[1]); "
+        "candidate = client.get_model_version_by_alias('gridsense-anomaly', 'challenger'); "
+        "assert candidate.tags['training_run_id'] == sys.argv[2]",
+        f"sqlite:///{(tmp_path / 'tracking.db').as_posix()}", report["run_id"],
+    )
     assert report["evaluation"]["training_meters"] == 10
     assert report["evaluation"]["inspected_meters"] == 3
     review = pd.read_csv(bundle / "holdout_queue.csv")

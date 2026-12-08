@@ -273,6 +273,14 @@ def _rolling_folds(
     return folds
 
 
+def _recipe_hashes():
+    source = Path(__file__).parent
+    return {
+        name: sha256((source / name).read_bytes()).hexdigest()
+        for name in ("features.py", "models.py", "blend.py", "config.py")
+    }
+
+
 def _provenance(args: argparse.Namespace) -> dict:
     files = {
         **{f"readings/{path.name}": path for path in reading_files(args.standard_readings, args.as_of)},
@@ -534,7 +542,7 @@ def run_candidate(
             "supervised_weight": models["weight"], "run_id": run_id, "model_version": version,
         }, datetime.now(timezone.utc))
         scores.to_csv(staging / "candidate_scores.csv", index=False)
-        features.to_csv(staging / "meter_features.csv", index=False)
+        features.assign(feature_as_of=args.as_of.isoformat()).to_csv(staging / "meter_features.csv", index=False)
         evidence = _promotion_evidence(
             ranking, future.merge(cutoff_features[["meter_id", "category"]], on="meter_id"),
             scores, evaluation, args.cutoff, args.inspection_capacity, args.compare_champion, provenance,
@@ -584,7 +592,7 @@ def run_candidate(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", type=date.fromisoformat)
-    parser.add_argument("--cutoff", type=date.fromisoformat, default=TEMPORAL_HOLDOUT_CUTOFF)
+    parser.add_argument("--cutoff", type=date.fromisoformat)
     parser.add_argument("--standard-readings", type=Path, default=PROCESSED_DIR / "std/clean_meter_readings.csv.gz")
     parser.add_argument("--prep-dir", type=Path, default=PROCESSED_DIR / "prep")
     parser.add_argument("--metadata-dir", type=Path, default=RAW_DIR)
@@ -592,6 +600,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--tracking-uri", default=os.getenv("MLFLOW_TRACKING_URI"))
     parser.add_argument("--compare-champion", help="Registered champion version for a paired comparison")
+    parser.add_argument("--shadow-db", type=Path, help="Register completed runs and enroll a pinned shadow pair")
     parser.add_argument("--previous-report", type=Path)
     parser.add_argument("--min-new-labels", type=int, default=20)
     parser.add_argument("--min-new-confirmed", type=int, default=5)
@@ -610,6 +619,17 @@ def main() -> None:
     args.as_of = args.as_of or date.fromisoformat(AS_OF)
     args.schedule_state = args.schedule_state or args.output_dir / "monthly-checks.sqlite3"
     settings = Settings.from_env()
+    shadow_client = None
+    if args.shadow_db:
+        from src.registry import CHAMPION, alias, connect, training_report
+
+        shadow_client = connect(args.tracking_uri)
+        champion = alias(shadow_client, CHAMPION)
+        if champion and args.compare_champion is None:
+            args.compare_champion = str(champion.version)
+        if args.compare_champion and args.cutoff is None:
+            args.cutoff = date.fromisoformat(training_report(shadow_client, args.compare_champion)["scoring_as_of"])
+    args.cutoff = args.cutoff or TEMPORAL_HOLDOUT_CUTOFF
     if args.legacy_labels is None and os.getenv("ANOMALY_LEGACY_INSPECTIONS_CSV"):
         args.legacy_labels = settings.legacy_inspections_csv_path
     if args.scheduled:
@@ -625,6 +645,30 @@ def main() -> None:
         )
     else:
         result = run_candidate(args, settings)
+    completed = result.get("previous_check", result)
+    same_month = not args.scheduled or completed.get("month") == args.as_of.strftime("%Y-%m")
+    if shadow_client and same_month and completed.get("status") == "candidate_ready":
+        from src.registry import CHAMPION, MODEL, alias, register_challenger
+        from src.shadow import IST as SHADOW_IST, active_period, cancel, start
+
+        today = datetime.now(SHADOW_IST).date()
+        pinned = active_period(args.shadow_db, today)
+        active = alias(shadow_client, CHAMPION)
+        if pinned and (active is None or pinned["champion"] != str(active.version)):
+            cancel(args.shadow_db, pinned, "The serving champion changed during the period.")
+            pinned = None
+        version = register_challenger(shadow_client, completed["run_id"], activate=pinned is None)
+        result["registered_version"] = str(version)
+        if active:
+            registered = shadow_client.get_model_version(MODEL, str(version))
+            if str(active.version) == str(version) or registered.tags.get("rolled_back_at"):
+                print(json.dumps(result, indent=2))
+                return
+            if pinned is None:
+                pinned = start(args.shadow_db, str(active.version), str(version), args.inspection_capacity, today)
+            shadow_client.set_registered_model_tag(MODEL, "shadow_policy", "required")
+            shadow_client.set_model_version_tag(MODEL, version, "shadow_required", "true")
+            result["shadow_period"] = pinned
     print(json.dumps(result, indent=2))
 
 
