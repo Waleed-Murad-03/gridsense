@@ -20,7 +20,7 @@ import pandas as pd
 from sklearn.metrics import average_precision_score
 
 from app.core.settings import Settings
-from app.repositories.feedback_repository import SQLiteFeedbackRepository
+from app.repositories.feedback_repository import feedback_repository_for
 from app.services.training_dataset_service import (
     TRAINING_COLUMNS,
     TrainingDatasetService,
@@ -364,7 +364,7 @@ def run_candidate(
         )
 
     dataset = TrainingDatasetService(
-        SQLiteFeedbackRepository(settings.feedback_db_path),
+        feedback_repository_for(settings),
         args.legacy_labels or args.prep_dir / "inspection_labels.csv",
     ).generate(recorded_before=(pd.Timestamp(args.as_of, tz=IST) + pd.Timedelta(days=1)).to_pydatetime())
     candidate, past, future = inspection_cohorts(dataset.records, args.as_of, args.cutoff)

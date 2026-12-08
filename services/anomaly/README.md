@@ -111,17 +111,21 @@ eligible pool.
 `selection_method` identifies each pick while its original rank is preserved.
 Training and evaluation continue to use ranked top K.
 
-Feedback is persisted locally in SQLite at
+With an empty `DATABASE_URL`, feedback is persisted locally in SQLite at
 `services/anomaly/.local/inspection_feedback.sqlite3` by default (override with
 `ANOMALY_FEEDBACK_DB`). The retry key is `(meter_id, inspected_on, inspector)`;
 an identical retry returns the original inspection ID, while a different
-outcome or note conflicts. The local database is ignored by Git. This is
-development persistence, not a multi-instance production store; production
-deployment needs shared durable storage or a database adapter.
+outcome or note conflicts. The local database is ignored by Git. Set
+`DATABASE_URL` to use the shared PostgreSQL `inspection_labels` table after
+Platform applies the [feedback migration](migrations/001_inspection_feedback.sql).
+The API, label export, quarterly trainer and shadow workflow use the same
+configured repository. A configured database failure makes feedback and
+readiness return 503. Existing SQLite feedback stays in its original file.
+PostgreSQL rows with an unknown submission time are excluded from historical
+training runs that require proof the label was available by the cutoff.
 
-The list/detail/feedback routers depend on repository interfaces, not on the
-CSV implementation; a PostgreSQL repository can replace them without changing
-the route schemas. `StubScoreRepository` remains injectable with
+The feedback route uses the same API schema for both storage backends.
+`StubScoreRepository` remains injectable with
 `create_app(score_repository=...)` for isolated tests. See
 [`docs/contract-deviations.md`](docs/contract-deviations.md) for the optional
 schema extensions and additional retry/not-found responses.
@@ -332,18 +336,18 @@ docker build -t gridsense-anomaly services/anomaly
 docker run --rm --env-file services/anomaly/.env -p 8002:8002 --mount "type=bind,source=$((Resolve-Path data).Path),target=/opt/gridsense/data,readonly" gridsense-anomaly
 ```
 
-Set `JWT_SECRET` to the shared signing secret and `MLFLOW_TRACKING_URI` to
-the registry address reachable from inside the container. The image
-defaults to registry mode and shows the pinned champion version and
+Set `JWT_SECRET` to the shared signing secret. The image defaults to CSV
+scoring for the shared demo. Set `ANOMALY_MODEL_SOURCE=registry` and
+`MLFLOW_TRACKING_URI` to load the MLflow champion and see its version and
 training run ID at `/model-info`. Restart after promotion or rollback to
-load the new alias target. Set `ANOMALY_MODEL_SOURCE=csv` for a local
-container using the bundled CSV workflow. `ANOMALY_JWT_SECRET` remains a
-fallback when `JWT_SECRET` is unset.
+load the new alias target. `ANOMALY_JWT_SECRET` remains a fallback when
+`JWT_SECRET` is unset.
 
-`DATABASE_URL` uses the shared team name and is parsed when set. PostgreSQL
-storage is pending the Platform handoff. This image still uses the score
-bundle and local SQLite feedback, so provide a writable mount for
-`/opt/gridsense/services/anomaly/.local` when feedback must persist.
+For PostgreSQL feedback, use the database service hostname (`db`) in the
+URL passed to Anomaly inside Compose. Commands running on the host use the
+published address instead. If using SQLite, mount writable storage at
+`/opt/gridsense/services/anomaly/.local` for feedback to survive a rebuild.
+See the [Platform handoff](docs/runbook.md#postgresql-feedback-handoff).
 
 Register a training run again if its old registry version used a pickled
 Python model. Registration creates a portable version backed by source

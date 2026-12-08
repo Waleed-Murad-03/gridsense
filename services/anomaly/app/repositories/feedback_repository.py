@@ -5,10 +5,15 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Mapping, Protocol
 from uuid import uuid4
 
 from app.services.exceptions import FeedbackConflictError
+
+if TYPE_CHECKING:
+    from app.core.settings import Settings
+
+OUTCOMES = {"confirmed", "false_positive", "no_issue", "access_denied"}
 
 
 class FeedbackRepositoryError(RuntimeError):
@@ -30,10 +35,48 @@ class FeedbackRepository(Protocol):
     def list_feedback(self) -> list[dict[str, Any]]: ...
 
 
+def feedback_repository_for(settings: Settings) -> FeedbackRepository:
+    if settings.database_url:
+        try:
+            from app.repositories.postgres_feedback import PostgresFeedbackRepository
+        except ImportError:
+            raise FeedbackRepositoryError("the PostgreSQL feedback driver is unavailable") from None
+
+        return PostgresFeedbackRepository(settings.database_url)
+    return SQLiteFeedbackRepository(settings.feedback_db_path)
+
+
+def feedback_response(row: Mapping[str, Any], *, created: bool) -> dict[str, Any]:
+    record = training_record(row)
+    return {
+        **{key: record[key] for key in (
+            "inspection_id", "meter_id", "inspected_on", "inspector", "outcome", "notes", "model_version",
+        )},
+        "label_id": record["inspection_id"],
+        "status": "recorded",
+        "created": created,
+        "used_for_training": record["outcome"] != "access_denied",
+    }
+
+
+def training_record(row: Mapping[str, Any]) -> dict[str, Any]:
+    record = {
+        key: row[key] for key in (
+            "inspection_id", "meter_id", "outcome", "inspector", "inspected_on", "notes",
+            "submitted_by", "model_version", "created_at", "updated_at",
+        )
+    }
+    if isinstance(record["inspected_on"], date):
+        record["inspected_on"] = record["inspected_on"].isoformat()
+    for key in ("created_at", "updated_at"):
+        if isinstance(record[key], datetime):
+            record[key] = record[key].astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    record["source"] = "api_feedback"
+    return record
+
+
 class SQLiteFeedbackRepository:
     """SQLite-backed local store; writes are transactional and idempotent."""
-
-    _OUTCOMES = {"confirmed", "false_positive", "no_issue", "access_denied"}
 
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
@@ -83,8 +126,8 @@ class SQLiteFeedbackRepository:
         submitted_by: str,
         model_version: str,
     ) -> tuple[dict[str, Any], bool]:
-        if outcome not in self._OUTCOMES:
-            raise ValueError(f"outcome must be one of {sorted(self._OUTCOMES)}")
+        if outcome not in OUTCOMES:
+            raise ValueError(f"outcome must be one of {sorted(OUTCOMES)}")
         key = (meter_id, inspected_on.isoformat(), inspector)
         connection = self._connect()
         try:
@@ -101,7 +144,7 @@ class SQLiteFeedbackRepository:
                     raise FeedbackConflictError(
                         "this inspection key already has different feedback data"
                     )
-                result = self._to_response(existing, created=False)
+                result = feedback_response(dict(existing), created=False)
                 connection.commit()
                 return result, False
 
@@ -132,7 +175,7 @@ class SQLiteFeedbackRepository:
                 (inspection_id,),
             ).fetchone()
             connection.commit()
-            return self._to_response(record, created=True), True
+            return feedback_response(dict(record), created=True), True
         except FeedbackConflictError:
             connection.rollback()
             raise
@@ -153,7 +196,7 @@ class SQLiteFeedbackRepository:
                 ORDER BY inspected_on, created_at, inspection_id
                 """
             ).fetchall()
-            return [self._to_training_record(row) for row in rows]
+            return [training_record(dict(row)) for row in rows]
         except sqlite3.Error as exc:
             raise FeedbackRepositoryError(
                 f"could not read inspection feedback: {exc}"
@@ -174,36 +217,3 @@ class SQLiteFeedbackRepository:
             .isoformat(timespec="microseconds")
             .replace("+00:00", "Z")
         )
-
-    @staticmethod
-    def _to_response(row: sqlite3.Row, *, created: bool) -> dict[str, Any]:
-        outcome = row["outcome"]
-        return {
-            "inspection_id": row["inspection_id"],
-            "label_id": row["inspection_id"],
-            "status": "recorded",
-            "created": created,
-            "used_for_training": outcome != "access_denied",
-            "meter_id": row["meter_id"],
-            "inspected_on": row["inspected_on"],
-            "inspector": row["inspector"],
-            "outcome": outcome,
-            "notes": row["notes"],
-            "model_version": row["model_version"],
-        }
-
-    @staticmethod
-    def _to_training_record(row: sqlite3.Row) -> dict[str, Any]:
-        return {
-            "inspection_id": row["inspection_id"],
-            "meter_id": row["meter_id"],
-            "outcome": row["outcome"],
-            "inspector": row["inspector"],
-            "inspected_on": row["inspected_on"],
-            "notes": row["notes"],
-            "submitted_by": row["submitted_by"],
-            "model_version": row["model_version"],
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-            "source": "api_feedback",
-        }

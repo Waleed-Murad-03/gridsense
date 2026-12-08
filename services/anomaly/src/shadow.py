@@ -14,7 +14,7 @@ import pandas as pd
 from sklearn.metrics import average_precision_score
 
 from app.core.settings import Settings
-from app.repositories.feedback_repository import SQLiteFeedbackRepository
+from app.repositories.feedback_repository import feedback_repository_for
 from .registry import CHALLENGER, CHAMPION, MODEL, alias, connect, training_report
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -348,7 +348,7 @@ def main():
             )
         elif args.action == "evaluate":
             pinned = period(args.db, args.start)
-            feedback = SQLiteFeedbackRepository(Settings.from_env().feedback_db_path).list_feedback()
+            feedback = feedback_repository_for(Settings.from_env()).list_feedback()
             result = evaluate(args.db, pinned, feedback, now)
             candidate = client.get_model_version(MODEL, pinned["challenger"])
             client.log_dict(candidate.tags["training_run_id"], result, f"shadow/{pinned['start']}/{now.strftime('%Y%m%dT%H%M%S%fZ')}.json")
@@ -356,7 +356,7 @@ def main():
             champion = alias(client, CHAMPION)
             if champion is None:
                 raise ValueError("no champion to monitor")
-            feedback = SQLiteFeedbackRepository(Settings.from_env().feedback_db_path).list_feedback()
+            feedback = feedback_repository_for(Settings.from_env()).list_feedback()
             result = rollback_signal(
                 feedback, f"{MODEL}/{champion.version}", args.since,
                 now.astimezone(IST).date(), args.reference_rate, args.margin,

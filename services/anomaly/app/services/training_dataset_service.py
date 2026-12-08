@@ -17,7 +17,7 @@ import pandas as pd
 from app.core.settings import REPO_ROOT, Settings
 from app.repositories.feedback_repository import (
     FeedbackRepository,
-    SQLiteFeedbackRepository,
+    feedback_repository_for,
 )
 
 OUTCOME_LABELS = {
@@ -590,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     args = parser.parse_args(argv)
     settings = Settings.from_env()
-    feedback_repository = SQLiteFeedbackRepository(settings.feedback_db_path)
+    feedback_repository = feedback_repository_for(settings)
     result = TrainingDatasetService(
         feedback_repository, settings.legacy_inspections_csv_path
     ).generate()
