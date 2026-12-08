@@ -9,9 +9,12 @@ load_dotenv()
 SERVICE_NAME = "agent"
 SERVICE_VERSION = "0.1.0"
 
-DATA_DIR = Path(
-    os.getenv("AGENT_DATA_DIR", Path(__file__).resolve().parents[4] / "data" / "raw")
-)
+# Use AGENT_DATA_DIR if it is set (Docker sets it). Otherwise use the repo's data/raw.
+_data_dir = os.getenv("AGENT_DATA_DIR")
+if _data_dir:
+    DATA_DIR = Path(_data_dir)
+else:
+    DATA_DIR = Path(__file__).resolve().parents[4] / "data" / "raw"
 
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 
