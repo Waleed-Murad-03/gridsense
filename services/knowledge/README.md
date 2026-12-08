@@ -38,15 +38,11 @@ Open a document’s Markdown file in [the review directory](../../data/processed
 
    The first command sends active passages to Gemini for embedding. Use it again after repository PDF changes. The API logs request IDs and route templates. Disabling Uvicorn's raw access log keeps the SSE question out of URL logs. Apply the same query-string redaction at the reverse proxy.
 4. Start the [shared frontend](../../README.md#running-the-frontend). The Vite dev proxy routes knowledge requests to port 8003. Override the target with the `KNOWLEDGE_API_URL` process variable if needed. In production route `/api/v1/ask` (including `/stream`) and `/api/v1/documents` to this service.
-5. Paste a short-lived operator token in the panel’s **Access token** field. The panel holds it in memory until navigation or refresh. The signing key and Google credentials stay on the server. Until Platform login is available, a local developer with the signing secret can mint a one-hour test token from `services/knowledge`:
+5. Start the platform service (port 8000, overridable with `PLATFORM_API_URL`) and sign in on the console as `engineer1` or `operator1` with `DEMO_PASSWORD` from `.env`. Every Knowledge request sends the login token. The signing key and Google credentials stay on the server.
 
-   ```powershell
-   python -c "import jwt,time; from knowledge.config import Settings; print(jwt.encode(dict(sub='local-operator',role='operator',exp=int(time.time())+3600),Settings().jwt_secret.get_secret_value(),algorithm='HS256'))"
-   ```
+Open `http://localhost:8003/docs` to exercise the API. For example, send `{"question":"How much notice is required for a planned outage?"}` to `POST /api/v1/ask` with a token from the platform's `POST /api/v1/auth/login`. The answer should cite a current edition and page. An agent can supply the optional `filters.document` (document ID) and `filters.section` (full section heading).
 
-Open `http://localhost:8003/docs` to exercise the API. For example, send `{"question":"How much notice is required for a planned outage?"}` to `POST /api/v1/ask` with an operator token. The answer should cite a current edition and page. An agent can supply the optional `filters.document` (document ID) and `filters.section` (full section heading).
-
-The console uses the streaming endpoint for every question. To publish a PDF locally, enter an engineer or admin token, choose the file under **Upload a document**, and click **Upload PDF**. The result shows whether the edition is searchable. Run `python -m knowledge.corpus` to refresh the offline Markdown and JSONL review files after an upload. [Edition and upload policy](../../docs/knowledge.md#source-of-truth)
+The console uses the streaming endpoint for every question. To publish a PDF locally, sign in as an engineer or admin, choose the file under **Upload a document**, and click **Upload PDF**. The result shows whether the edition is searchable. Run `python -m knowledge.corpus` to refresh the offline Markdown and JSONL review files after an upload. [Edition and upload policy](../../docs/knowledge.md#source-of-truth)
 
 ## Run in Docker
 

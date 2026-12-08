@@ -14,7 +14,6 @@ function refusalNote(reason: string) {
 }
 
 export default function KnowledgePage() {
-  const [token, setToken] = useState("");
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -35,7 +34,7 @@ export default function KnowledgePage() {
     const controller = new AbortController();
     active.current = controller;
     try {
-      const result = await streamAnswer(question.trim(), token.trim(), controller.signal,
+      const result = await streamAnswer(question.trim(), controller.signal,
         delta => setPartial(previous => ({ text: previous.text + delta.text, citations: delta.citations })));
       setAnswer(result);
     } catch (err) {
@@ -55,13 +54,6 @@ export default function KnowledgePage() {
       <h1 className="mt-7 text-4xl font-bold">Knowledge assistant</h1>
       <p className="mt-2 text-esy-text">Ask about the current GridSense training procedures, guides and service standards.</p>
       <form className="card mt-7 space-y-4 p-6" onSubmit={submit}>
-        <details>
-          <summary className="cursor-pointer text-sm font-semibold">Access token</summary>
-          <label className="mt-3 block text-sm" htmlFor="knowledge-token">Bearer token for this session</label>
-          <input id="knowledge-token" type="password" autoComplete="off" spellCheck={false}
-            className="mt-1 w-full rounded-lg border border-esy-border p-2"
-            value={token} onChange={e => setToken(e.target.value)} />
-        </details>
         <label htmlFor="kb-question" className="block font-semibold">Your question</label>
         <textarea id="kb-question" required maxLength={2000} rows={3}
           placeholder="How much notice is required for a planned outage?"
@@ -80,12 +72,12 @@ export default function KnowledgePage() {
                 <p className="font-semibold">{answer.answer}</p>
                 <p className="mt-1 text-sm text-esy-muted">{refusalNote(answer.reason)}</p>
               </div>
-            : <CitedAnswer key={submitted} token={token.trim()}
+            : <CitedAnswer key={submitted}
                 text={answer?.answer ?? partial.text} citations={answer?.citations ?? partial.citations} />}
-          {answer && <Feedback key={answer.request_id} requestId={answer.request_id} token={token.trim()} />}
+          {answer && <Feedback key={answer.request_id} requestId={answer.request_id} />}
         </article>}
       </div>
-      <DocumentUpload token={token.trim()} />
+      <DocumentUpload />
     </main>
   );
 }

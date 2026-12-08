@@ -1,10 +1,11 @@
 import { type FormEvent, useState } from "react";
+import { getAccessToken } from "../../shared/api/token";
 import { ApiError, requestJson } from "./http";
 
-function canUpload(token: string) {
+function canUpload() {
   // This controls visibility only. FastAPI verifies the signature, expiry and role.
   try {
-    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = (getAccessToken() ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     const { role } = JSON.parse(atob(payload));
     return role === "admin" || role === "engineer";
   } catch {
@@ -14,11 +15,11 @@ function canUpload(token: string) {
 
 interface Edition { doc_id: string; version: string; active: boolean }
 
-export default function DocumentUpload({ token }: { token: string }) {
+export default function DocumentUpload() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  if (!canUpload(token)) return null;
+  if (!canUpload()) return null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,7 +30,7 @@ export default function DocumentUpload({ token }: { token: string }) {
     setStatus("");
     setBusy(true);
     try {
-      const edition = await requestJson<Edition>("/api/v1/documents/upload", token, data);
+      const edition = await requestJson<Edition>("/api/v1/documents/upload", data);
       setStatus(edition.doc_id + " v" + edition.version + (edition.active ? " is searchable." : " is cataloged as inactive."));
       form.reset();
       setFile(null);

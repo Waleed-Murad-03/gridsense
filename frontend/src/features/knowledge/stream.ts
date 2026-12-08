@@ -28,10 +28,10 @@ export interface Delta {
   citations: Citation[];
 }
 
-export async function streamAnswer(question: string, token: string, signal: AbortSignal,
+export async function streamAnswer(question: string, signal: AbortSignal,
                                    onDelta: (delta: Delta) => void): Promise<Answer> {
   const query = new URLSearchParams({ question });
-  const response = await requestResponse(`/api/v1/ask/stream?${query}`, token,
+  const response = await requestResponse(`/api/v1/ask/stream?${query}`,
     { accept: "text/event-stream", signal });
   const requestId = response.headers.get("X-Request-ID");
   const invalid = (message: string) => new ApiError(response.status, "invalid_stream", message, requestId);

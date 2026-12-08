@@ -1,3 +1,5 @@
+import { getAccessToken } from "../../shared/api/token";
+
 interface ApiErrorBody {
   code: string;
   message: string;
@@ -25,10 +27,11 @@ export function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof v.code === "string" && typeof v.message === "string";
 }
 
-export async function requestResponse(path: string, token: string,
+export async function requestResponse(path: string,
                                       options: { signal?: AbortSignal; body?: FormData; accept?: string;
                                                  put?: unknown } = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: options.accept ?? "application/json" };
+  const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.put !== undefined) headers["Content-Type"] = "application/json";
 
@@ -53,8 +56,8 @@ export async function requestResponse(path: string, token: string,
   return response;
 }
 
-export async function requestJson<T>(path: string, token: string, bodyForm: FormData): Promise<T> {
-  const response = await requestResponse(path, token, { body: bodyForm });
+export async function requestJson<T>(path: string, bodyForm: FormData): Promise<T> {
+  const response = await requestResponse(path, { body: bodyForm });
   const body: unknown = await response.json().catch(() => null);
   if (body === null) {
     throw new ApiError(response.status, "invalid_response", "The service sent a response that is not JSON.", response.headers.get("X-Request-ID"));
