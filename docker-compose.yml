@@ -68,16 +68,15 @@ services:
       AGENT_DATA_DIR: /data/raw
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
 
-      FORECAST_URL: http://agent-stubs:8090
-      ANOMALY_URL: http://agent-stubs:8090
-      KNOWLEDGE_URL: http://agent-stubs:8090
+      FORECAST_URL: http://forecast:8001
+      ANOMALY_URL: http://anomaly:8002
+      KNOWLEDGE_URL: http://knowledge:8003
     ports:
       - "8004:8004"
     volumes:
       - ./data/raw:/data/raw:ro
     depends_on:
       db: { condition: service_healthy }
-      agent-stubs: { condition: service_healthy }
 
   # Knowledge assistant (Lorenzo). Without Google credentials it starts but cannot answer.
   knowledge:

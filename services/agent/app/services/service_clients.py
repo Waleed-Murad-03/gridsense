@@ -1,4 +1,9 @@
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
 import httpx
+import jwt
 from pydantic import BaseModel
 
 from app.services.operations import check_feeder_id
@@ -6,6 +11,20 @@ from app.services.operations import check_feeder_id
 # One slow service must not hang the agent (docs/tools.md).
 TOOL_TIMEOUT_SECONDS = 5.0
 MAX_QUESTION_LENGTH = 500
+
+
+def service_token() -> str | None:
+    """A 5-minute token so the agent may call the other services as an operator.
+
+    Signed with the shared JWT_SECRET, like the Platform's login tokens.
+    Without a secret (for example the stubs in tests) no token is sent.
+    """
+    secret = os.getenv("JWT_SECRET", "")
+    if len(secret) < 32:
+        return None
+    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+    claims = {"sub": "agent-service", "role": "operator", "exp": expires}
+    return jwt.encode(claims, secret, algorithm="HS256")
 
 
 class ServiceAnswer(BaseModel):
@@ -24,15 +43,20 @@ class ServiceClients:
         anomaly_url: str,
         knowledge_url: str,
         http: httpx.Client | None = None,
+        token: Callable[[], str | None] = service_token,
     ):
         self._forecast_url = forecast_url.rstrip("/")
         self._anomaly_url = anomaly_url.rstrip("/")
         self._knowledge_url = knowledge_url.rstrip("/")
         self._http = http or httpx.Client(timeout=TOOL_TIMEOUT_SECONDS)
+        self._token = token
 
     def _call(
         self, service: str, if_down: str, method: str, url: str, **options
     ) -> ServiceAnswer:
+        token = self._token()
+        if token:
+            options["headers"] = {"Authorization": f"Bearer {token}"}
         try:
             response = self._http.request(method, url, **options)
             response.raise_for_status()
