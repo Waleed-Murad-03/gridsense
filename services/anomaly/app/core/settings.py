@@ -40,6 +40,7 @@ class Settings:
     history_csv_path: Path = DEFAULT_HISTORY_CSV
     model_source: str = "csv"
     mlflow_tracking_uri: str | None = None
+    database_url: str | None = None
 
     @property
     def uses_dev_secret(self) -> bool:
@@ -66,7 +67,7 @@ class Settings:
             or DEFAULT_LEGACY_INSPECTIONS_CSV
         )
         settings = cls(
-            jwt_secret=env.get("ANOMALY_JWT_SECRET") or env.get("JWT_SECRET") or DEV_JWT_SECRET,
+            jwt_secret=env.get("JWT_SECRET") or env.get("ANOMALY_JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("ANOMALY_ENV") or "local",
             score_csv_path=score_csv_path,
             meter_csv_path=meter_csv_path,
@@ -78,13 +79,14 @@ class Settings:
             ),
             model_source=env.get("ANOMALY_MODEL_SOURCE") or "csv",
             mlflow_tracking_uri=env.get("MLFLOW_TRACKING_URI") or None,
+            database_url=env.get("DATABASE_URL") or None,
         )
         if settings.model_source not in {"csv", "registry"}:
             raise ValueError("ANOMALY_MODEL_SOURCE must be csv or registry")
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
-            raise ValueError("JWT_SECRET or ANOMALY_JWT_SECRET must be set outside local development")
+            raise ValueError("JWT_SECRET must be set outside local development")
         if len(settings.jwt_secret) < 16:
-            raise ValueError("ANOMALY_JWT_SECRET must be at least 16 characters")
+            raise ValueError("JWT_SECRET must be at least 16 characters")
         return settings
 
     @staticmethod

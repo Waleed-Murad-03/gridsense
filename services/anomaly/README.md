@@ -79,7 +79,7 @@ that route is available, sign in with your own Platform credentials and set
 does not yet implement login, so for local integration testing the copied
 forecast auth helper can mint a token with
 `py -m app.core.auth --role operator --minutes 60 --env-file .env`. Configure
-`ANOMALY_JWT_SECRET` in `.env` to the same HS256 signing secret as the issuer;
+`JWT_SECRET` in `.env` to the same HS256 signing secret as the issuer;
 do not commit `.env` or share that secret.
 
 PowerShell examples:
@@ -321,6 +321,34 @@ with MLflow installed to load the champion and its score bundle at startup.
 Restart after promotion or rollback to load the new alias target. Readiness
 fails if the configured champion cannot be loaded. See the
 [decision record](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
+
+### Running the API in Docker
+
+Build from the repository root. Keep the deployment `.env` outside the
+image and pass it with `--env-file`.
+
+```powershell
+docker build -t gridsense-anomaly services/anomaly
+docker run --rm --env-file services/anomaly/.env -p 8002:8002 --mount "type=bind,source=$((Resolve-Path data).Path),target=/opt/gridsense/data,readonly" gridsense-anomaly
+```
+
+Set `JWT_SECRET` to the shared signing secret and `MLFLOW_TRACKING_URI` to
+the registry address reachable from inside the container. The image
+defaults to registry mode and shows the pinned champion version and
+training run ID at `/model-info`. Restart after promotion or rollback to
+load the new alias target. Set `ANOMALY_MODEL_SOURCE=csv` for a local
+container using the bundled CSV workflow. `ANOMALY_JWT_SECRET` remains a
+fallback when `JWT_SECRET` is unset.
+
+`DATABASE_URL` uses the shared team name and is parsed when set. PostgreSQL
+storage is pending the Platform handoff. This image still uses the score
+bundle and local SQLite feedback, so provide a writable mount for
+`/opt/gridsense/services/anomaly/.local` when feedback must persist.
+
+Register a training run again if its old registry version used a pickled
+Python model. Registration creates a portable version backed by source
+code and then reuses that version on retry. Promotion still checks the
+offline gate.
 
 To run the optional local tracking server, use
 `mlflow server --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts --port 5000`

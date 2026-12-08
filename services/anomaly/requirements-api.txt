@@ -1,4 +1,4 @@
-# The serving container does not train or load ML models.
+# Inference and loading the registered ranking bundle.
 fastapi==0.116.1
 pydantic==2.11.7
 uvicorn==0.35.0
@@ -6,3 +6,4 @@ pandas==2.3.1
 numpy==2.2.6
 python-dotenv==1.1.1
 tzdata==2025.2
+mlflow==3.18.0

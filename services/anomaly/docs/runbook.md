@@ -5,14 +5,18 @@ Mount the repository `data` directory at `/opt/gridsense/data` read-only.
 For local SQLite feedback, mount durable writable storage at
 `/opt/gridsense/services/anomaly/.local`. The service runs as a non-root
 user on port 8002. Provide `JWT_SECRET` from the deployment environment.
-Existing deployments can still set `ANOMALY_JWT_SECRET`.
+The old `ANOMALY_JWT_SECRET` setting is used when `JWT_SECRET` is absent.
+Set `MLFLOW_TRACKING_URI` to the registry endpoint reachable from inside
+the container. The image starts in registry mode.
 For a local container without shared authentication, explicitly set
-`ANOMALY_ENV=local`.
+`ANOMALY_ENV=local`. Set `ANOMALY_MODEL_SOURCE=csv` for the local score files.
+`DATABASE_URL` is reserved for the Platform PostgreSQL handoff. The current
+Anomaly repositories use CSV or MLflow for scores and SQLite for feedback.
 
 | Symptom | Check |
 |---|---|
 | Liveness failure | Process or container logs |
-| `/ready` returns 503 | Score, meter and feedback storage paths and permissions |
+| `/ready` returns 503 | Champion alias and tracking URI in registry mode, plus meter and feedback paths |
 | Only history returns 503 | Generated history file, followed by an API restart |
 | 401 or 403 | Platform token signature, expiry and operator role |
 | Ranking or latency changes | `/model-info`, `/metrics`, request IDs and data freshness |
