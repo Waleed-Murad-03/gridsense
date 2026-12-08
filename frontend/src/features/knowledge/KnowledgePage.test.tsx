@@ -2,16 +2,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import App from "../../App";
-import { saveSession } from "../../shared/api/token";
+import { logIn } from "../../shared/test/session";
 
 // App shows the login screen first, so these tests start logged in.
 beforeEach(() => {
-  saveSession({
-    token: "test-token",
-    username: "engineer1",
-    role: "engineer",
-    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
-  });
+  logIn("engineer", "test-token");
 });
 
 afterEach(() => {
@@ -47,7 +42,7 @@ it("opens the knowledge panel from its module and shows a service error with its
     "/api/v1/ask/stream?question=What+notice+is+required%3F",
     expect.objectContaining({
       method: "GET",
-      headers: { Accept: "text/event-stream" },
+      headers: { Accept: "text/event-stream", Authorization: "Bearer test-token" },
     }),
   );
 });
@@ -135,7 +130,7 @@ it("streams verified sentences with clickable citations that open the passage an
   );
   expect(fetcher).toHaveBeenLastCalledWith(
     "/api/v1/documents/SOP-06/1.0/file",
-    expect.objectContaining({ headers: { Accept: "application/pdf" } }),
+    expect.objectContaining({ headers: { Accept: "application/pdf", Authorization: "Bearer test-token" } }),
   );
 });
 
@@ -222,16 +217,17 @@ it("shows a failure during the stream with its request ID", async () => {
   );
 });
 
-it("shows upload for an engineer and sends the selected PDF with their token", async () => {
+it("hides upload from an operator", () => {
+  logIn("operator");
   history.replaceState(null, "", "/knowledge");
   render(<App />);
-  const input = screen.getByLabelText("Bearer token for this session");
-  fireEvent.change(input, {
-    target: { value: "h." + btoa('{"role":"operator"}') + ".s" },
-  });
   expect(screen.queryByRole("button", { name: "Upload PDF" })).toBeNull();
-  const token = "h." + btoa('{"role":"engineer"}') + ".s";
-  fireEvent.change(input, { target: { value: token } });
+});
+
+it("shows upload for an engineer and sends the selected PDF with their login token", async () => {
+  const token = logIn("engineer");
+  history.replaceState(null, "", "/knowledge");
+  render(<App />);
   const file = new File(["pdf"], "SOP-02-v3.pdf", { type: "application/pdf" });
   const fetcher = vi.fn(
     async (_path: string, _init: RequestInit) =>

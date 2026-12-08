@@ -12,17 +12,17 @@ function Passage({ text, quote }: { text: string; quote: string }) {
   </p>;
 }
 
-function SourceView({ number, source, token }: { number: number; source: Citation; token: string }) {
+function SourceView({ number, source }: { number: number; source: Citation }) {
   const [status, setStatus] = useState("");
 
   async function openPage() {
     setStatus("");
-    // Open the tab inside the click so pop-up blockers allow it, then load the PDF with the token.
+    // Open the tab inside the click so pop-up blockers allow it, then load the PDF with the login token.
     const tab = window.open("about:blank", "_blank");
     try {
       const response = await requestResponse(
         `/api/v1/documents/${encodeURIComponent(source.document)}/${encodeURIComponent(source.version)}/file`,
-        token, { accept: "application/pdf" });
+        { accept: "application/pdf" });
       const url = URL.createObjectURL(await response.blob());
       if (tab) tab.location.replace(`${url}#page=${source.page}`);
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -43,7 +43,7 @@ function SourceView({ number, source, token }: { number: number; source: Citatio
 }
 
 /** Answer text whose [n] markers open the cited passage. */
-export default function CitedAnswer({ text, citations, token }: { text: string; citations: Citation[]; token: string }) {
+export default function CitedAnswer({ text, citations }: { text: string; citations: Citation[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const chip = (n: number, label: string) => {
     const source = citations[n - 1];
@@ -68,6 +68,6 @@ export default function CitedAnswer({ text, citations, token }: { text: string; 
           </button>
         </li>)}</ol>
     </div>}
-    {open !== null && citations[open - 1] && <SourceView number={open} source={citations[open - 1]} token={token} />}
+    {open !== null && citations[open - 1] && <SourceView number={open} source={citations[open - 1]} />}
   </div>;
 }

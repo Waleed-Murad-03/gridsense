@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ApiError, requestResponse } from "./http";
 
 /** Rate one answer. A side effect, so it shows what will be sent and asks for confirmation first. */
-export default function Feedback({ requestId, token }: { requestId: string; token: string }) {
+export default function Feedback({ requestId }: { requestId: string }) {
   const [choice, setChoice] = useState<boolean | null>(null);
   const [comment, setComment] = useState("");
   const [saved, setSaved] = useState<boolean | null>(null);
@@ -14,7 +14,7 @@ export default function Feedback({ requestId, token }: { requestId: string; toke
     setBusy(true);
     setError("");
     try {
-      await requestResponse(`/api/v1/ask/${encodeURIComponent(requestId)}/feedback`, token,
+      await requestResponse(`/api/v1/ask/${encodeURIComponent(requestId)}/feedback`,
         { put: { helpful: choice, comment: comment.trim() || null } });
       setSaved(choice);
       setChoice(null);
