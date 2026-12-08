@@ -138,7 +138,8 @@ The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
 | `FORECAST_DATA_DIR` | The processed data | `data/processed/forecast` |
 | `FORECAST_MODEL_SOURCE` | `folder`: load `FORECAST_MODEL_VERSION` from `FORECAST_MODEL_DIR`. `registry`: load the **champion** of `gridsense-forecast` from MLflow (see "Model registry") | `folder` |
 | `MLFLOW_TRACKING_URI` | The MLflow store with the registry | `sqlite:///services/forecast/mlflow.db` (local, not in git) |
-| `DATABASE_URL` | The team database (shared name). Optional: nothing uses it yet | empty |
+| `DATABASE_URL` | The team database (shared name). Needed only for `FORECAST_STORE=postgres` | empty |
+| `FORECAST_STORE` | Where the batch job writes: `file` (CSV) or `postgres` (the shared `forecasts` table) | `file` |
 | `FORECAST_AS_OF` | The service's "now": the forecast time, with a time zone, at 00:00, 06:00, 12:00 or 18:00 India time, e.g. `2024-09-29T00:00+05:30` | Empty = **the last midnight in the data with 24 h of weather**: 30 Sep 2024 00:00 India time |
 
 **Why `FORECAST_AS_OF`:**
@@ -269,7 +270,8 @@ The Dockerfile already sets `FORECAST_MODEL_DIR` and `FORECAST_DATA_DIR` to thes
 | Variable | In the container |
 |---|---|
 | `JWT_SECRET` | **Required.** The team's shared secret, at least 16 characters. The image sets `FORECAST_ENV=production`, so the development secret is refused. |
-| `DATABASE_URL` | Optional. Not used yet. |
+| `DATABASE_URL` | Only for `FORECAST_STORE=postgres`. Inside Docker the database host is **`db`**, not `localhost` (see below). |
+| `FORECAST_STORE` | `file` (default) or `postgres`, for the batch job. In Docker use `postgres`: the data folder is mounted read-only, so the CSV file cannot be written there. |
 | `MLFLOW_TRACKING_URI` | Only for `FORECAST_MODEL_SOURCE=registry` (see below). |
 | `FORECAST_MODEL_SOURCE` | `folder` (default) or `registry`. |
 | `FORECAST_AS_OF` and the other `FORECAST_*` settings | Optional; the same as running it locally. |
@@ -316,10 +318,13 @@ Add this under `services:` in the root `docker-compose.yml`:
     ports:
       - "8001:8001"
     environment:
-      JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: ${DATABASE_URL:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DATABASE_URL: postgresql://gridsense:${DB_PASSWORD}@db:5432/gridsense
+      FORECAST_STORE: postgres
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
       FORECAST_MODEL_SOURCE: ${FORECAST_MODEL_SOURCE:-folder}
+    depends_on:
+      db: { condition: service_healthy }
     volumes:
       - ./services/forecast/models:/opt/gridsense/services/forecast/models:ro
       - ./data/processed/forecast:/opt/gridsense/data/processed/forecast:ro
@@ -332,6 +337,8 @@ Add this under `services:` in the root `docker-compose.yml`:
 ```
 
 - The `healthcheck` block repeats the image's own check, so it can be left out.
+- **How the container gets `DATABASE_URL`:** compose builds it from `DB_PASSWORD` in the root `.env`, with the host `db` (the database's service name). The root `.env`'s own `DATABASE_URL` says `localhost`, which only works from your computer, so it is not passed in as it is.
+- **Run the batch job in the container:** `docker compose exec forecast python -m app.jobs.run_forecast` (or `docker compose run --rm forecast python -m app.jobs.run_forecast`). It writes 288 rows to the `forecasts` table and prints the same summary line.
 - The models folder is not in git. Ask Diya for the models zip, and unzip it into `services/forecast/models/`.
 - The processed data is made by steps 1–4 above, or comes from the same hand-over.
 
@@ -353,7 +360,7 @@ The default (`folder`) needs no MLflow. Registry mode needs three things:
 
 ## Batch forecast job
 
-The job does what the brief's flow A, step 4 asks: it reads recent history and writes **24 hourly forecasts per feeder, with the model version**, into the `forecasts` table (`contracts/tables.sql`). The database is not ready yet, so the rows go to a file for now.
+The job does what the brief's flow A, step 4 asks: it reads recent history and writes **24 hourly forecasts per feeder, with the model version**, into the `forecasts` table (`contracts/tables.sql`). `FORECAST_STORE` picks where: `file` (the default, a CSV file) or `postgres` (the shared PostgreSQL table).
 
 ### What it writes
 
@@ -398,14 +405,21 @@ forecast batch: model_version=lstm-v1-full forecast_time=2024-09-29T18:30:00+00:
 - **Wait for data:** run it after the data pipeline has loaded the previous day's load and tomorrow's weather. Otherwise feeders fail with "look-back has empty hours", and that is intended.
 - **Retries:** safe to retry (same key, no duplicates). Alert on exit status 1 or 2.
 
-### When PostgreSQL replaces the file store
+### Writing to PostgreSQL (FORECAST_STORE=postgres)
 
-Only the store changes. The job, the forecast code and the tests of the forecast logic stay the same.
-1. Add a `PostgresForecastStore` in `app/repositories/forecast_store.py` with the same `upsert` and `read`. `upsert` uses `INSERT ... ON CONFLICT (feeder_id, target_ts, model_version) DO UPDATE SET predicted_kw = EXCLUDED.predicted_kw, created_at = EXCLUDED.created_at WHERE forecasts.predicted_kw IS DISTINCT FROM EXCLUDED.predicted_kw` (the query is written out at the top of that file).
-2. In `run_forecast.main`, choose the store from a setting (for example `FORECAST_STORE_URL`) instead of the file path. The connection string comes from the environment, never the repository.
-3. Insert all rows of a run in one transaction, so a run is all or nothing, as the file store is now.
-4. Add the database driver to `requirements.txt` (ask before installing).
-5. Later, the API can read forecasts from the table instead of running the model per request.
+```powershell
+$env:FORECAST_STORE = "postgres"
+$env:DATABASE_URL = "..."            # the value from the root .env; never commit or print it
+python -m app.jobs.run_forecast
+```
+
+- **Same rules as the file:** same key, unchanged rows skipped with their `created_at` kept, changed rows replaced, the same counts and exit statuses.
+- **One transaction per run:** a crash or error leaves nothing half-written.
+- **Only the `forecasts` table is written.** The job never creates or changes tables and never touches `feeders` or any other table.
+- **Missing or unreachable database:** the job stops before any forecast with exit status 2 and a clear message (the password is never shown).
+- **In Docker the database address is `db`, not `localhost`.** From your computer: `...@localhost:5432/gridsense`. From a container on the compose network: `...@db:5432/gridsense` (see "Running in Docker").
+- **Tests:** `pytest tests/test_forecast_store_postgres.py` uses the real database (`DATABASE_URL` from the environment or the root `.env`). It only writes and deletes rows with `model_version = pytest-forecast-store-test`, and skips itself when no database is reachable.
+- Later, the API can read forecasts from the table instead of running the model per request.
 
 
 ## Model versions
