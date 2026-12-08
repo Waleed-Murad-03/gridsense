@@ -244,26 +244,41 @@ pytest tests/test_batch.py  # only the batch job tests
 
 ## Running in Docker
 
-The image holds only the code (`app/`, `src/`, `gate.toml`) and the pinned packages in `requirements-api.txt`.
+The image works on a **fresh clone with no mounts**: `docker compose up` needs nothing that is not in git.
 
-**What is not in the image:**
-- The models and the processed data are not in git, so they are not in the image either.
-- The container reads them from two read-only mounted folders instead.
-- `.env`, `mlflow.db`, `mlruns/`, the tests and the notebooks are kept out by `.dockerignore`.
+**What is in git and in the image (about 8 MB):**
+
+| File (paths from the repo root) | Size | Used by |
+|---|---|---|
+| `services/forecast/models/lstm-v1-full/` `model.pt`, `config.json`, `scaler.json` | 0.18 MB | the production model = the MLflow **champion** (same files, checked by hash): forecasts, summary, `/model-info` |
+| `services/forecast/models/lstm-v1/` `model.pt`, `config.json`, `scaler.json` | 0.18 MB | the scored model: `/model-info`, `/accuracy?window=test` |
+| `services/forecast/models/rolling/<6 cut-offs>/predictions.npz` | 0.87 MB | `/accuracy?window=rolling` |
+| `data/processed/forecast/forecast_table.csv.gz` | 3.26 MB | forecasts, summary, actuals, `/ready`, rolling accuracy |
+| `data/processed/forecast/scaler.json` | 1 KB | rolling accuracy |
+| `data/processed/forecast/windows/test.npz`, `train.npz` | 0.61 + 2.89 MB | `/accuracy?window=test` (lstm-v1 on the test windows; Ridge is refitted on the train windows) |
+
+- Only these model files are allowed in git: see `services/forecast/models/.gitignore`. Other experiments, rolling `model.pt` files and training history stay local.
+- **Not in the image:** `.env`, secrets, `mlflow.db`, `mlruns/`, raw data, tests, notebooks, other models. The ignore list `services/forecast/Dockerfile.dockerignore` lets in only the files above, the code (`app/`, `src/`, `gate.toml`) and the requirements.
+- **Build from the repo root** (the image holds the processed data, which lives outside `services/forecast`): `docker build -f services/forecast/Dockerfile -t gridsense-forecast .`
 
 **Image details:**
 - Base: `python:3.14-slim`; the same Python as the local environment.
 - `torch` is the CPU build, so no GPU libraries are installed.
 - It runs as the non-root user `forecast`, on port **8001**.
 
-### Mounts
+**If the model or data are missing** (for example an empty folder mounted over them), the service still starts: `/health` returns 200 and `/ready` returns 503 with `"model not loaded; ..."` and the reason per check.
 
-| On the host (paths from the repo root) | In the container (read-only) | What it holds |
+### Optional mounts: a different or newer model
+
+A read-only mount on either path replaces what is in the image:
+
+| On the host | In the container | Use it for |
 |---|---|---|
-| `services/forecast/models` | `/opt/gridsense/services/forecast/models` | `lstm-v1-full/`, `lstm-v1/`, `rolling/*/predictions.npz` |
-| `data/processed/forecast` | `/opt/gridsense/data/processed/forecast` | `forecast_table.csv.gz`, `windows/train.npz`, `windows/test.npz` |
+| a folder with `<version>/model.pt, config.json, scaler.json` | `/opt/gridsense/services/forecast/models` | a newer or retrained model; set `FORECAST_MODEL_VERSION=<version>` if it is not `lstm-v1-full` |
+| a processed data folder | `/opt/gridsense/data/processed/forecast` | newer processed data (same file names) |
 
-The Dockerfile already sets `FORECAST_MODEL_DIR` and `FORECAST_DATA_DIR` to these two container paths.
+- A mounted models folder replaces the whole folder, so it must also hold `lstm-v1/` and `rolling/` (or `/ready` reports the accuracy windows as failed).
+- **To get a different model:** train and package it (steps 3–5 above; `python src/package_models.py --full` writes `models/lstm-v1-full/`), or load the champion from MLflow (below). A model only becomes champion through the gate (see "Model registry").
 
 ### Settings
 
@@ -271,10 +286,10 @@ The Dockerfile already sets `FORECAST_MODEL_DIR` and `FORECAST_DATA_DIR` to thes
 |---|---|
 | `JWT_SECRET` | **Required.** The team's shared secret, at least 16 characters. The image sets `FORECAST_ENV=production`, so the development secret is refused. |
 | `DATABASE_URL` | Only for `FORECAST_STORE=postgres`. Inside Docker the database host is **`db`**, not `localhost` (see below). |
-| `FORECAST_STORE` | `file` (default) or `postgres`, for the batch job. In Docker use `postgres`: the data folder is mounted read-only, so the CSV file cannot be written there. |
+| `FORECAST_STORE` | `file` (default) or `postgres`, for the batch job. In Docker use `postgres`: the image's data folder is not writable by the service user. |
 | `MLFLOW_TRACKING_URI` | Only for `FORECAST_MODEL_SOURCE=registry` (see below). |
 | `FORECAST_MODEL_SOURCE` | `folder` (default) or `registry`. |
-| `FORECAST_AS_OF` and the other `FORECAST_*` settings | Optional; the same as running it locally. |
+| `FORECAST_MODEL_VERSION`, `FORECAST_AS_OF` and the other `FORECAST_*` settings | Optional; the same as running it locally. |
 
 ### Health check
 
@@ -286,15 +301,12 @@ The Dockerfile already sets `FORECAST_MODEL_DIR` and `FORECAST_DATA_DIR` to thes
 
 ### Build and run it yourself
 
-Run these from the repo root:
+Run these from the repo root (no mounts needed):
 
 ```powershell
-docker build -t gridsense-forecast services/forecast
+docker build -f services/forecast/Dockerfile -t gridsense-forecast .
 $secret = python -c "import secrets; print(secrets.token_urlsafe(32))"   # a throwaway secret
-docker run -d --name forecast -p 8001:8001 -e JWT_SECRET=$secret `
-  -v "${PWD}/services/forecast/models:/opt/gridsense/services/forecast/models:ro" `
-  -v "${PWD}/data/processed/forecast:/opt/gridsense/data/processed/forecast:ro" `
-  gridsense-forecast
+docker run -d --name forecast -p 8001:8001 -e JWT_SECRET=$secret gridsense-forecast
 ```
 
 Then check it:
@@ -308,13 +320,18 @@ docker ps --filter name=forecast            # STATUS shows "(healthy)" after the
 docker rm -f forecast                       # stop and remove it
 ```
 
+To use your own model folder instead, add `-v "${PWD}/services/forecast/models:/opt/gridsense/services/forecast/models:ro"` to `docker run`.
+
 ### For Platform: the docker-compose service
 
 Add this under `services:` in the root `docker-compose.yml`:
 
 ```yaml
+  # Forecast service (Diya). Model and data are in the image; the mounts below are optional.
   forecast:
-    build: ./services/forecast
+    build:
+      context: .
+      dockerfile: services/forecast/Dockerfile
     ports:
       - "8001:8001"
     environment:
@@ -325,9 +342,10 @@ Add this under `services:` in the root `docker-compose.yml`:
       FORECAST_MODEL_SOURCE: ${FORECAST_MODEL_SOURCE:-folder}
     depends_on:
       db: { condition: service_healthy }
-    volumes:
-      - ./services/forecast/models:/opt/gridsense/services/forecast/models:ro
-      - ./data/processed/forecast:/opt/gridsense/data/processed/forecast:ro
+    # Optional: only to serve a different model or newer data than the ones in git.
+    # volumes:
+    #   - ./services/forecast/models:/opt/gridsense/services/forecast/models:ro
+    #   - ./data/processed/forecast:/opt/gridsense/data/processed/forecast:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import os; from urllib.request import Request, urlopen; from app.core.auth import create_token; t = create_token('healthcheck', 'engineer', os.environ['JWT_SECRET'], 1); urlopen(Request('http://localhost:8001/ready', headers={'Authorization': 'Bearer ' + t}), timeout=2).close()"]
       interval: 15s
@@ -336,18 +354,18 @@ Add this under `services:` in the root `docker-compose.yml`:
       retries: 5
 ```
 
+- **`build.context` is the repo root** (`.`), not `./services/forecast`: the image copies `data/processed/forecast` too.
 - The `healthcheck` block repeats the image's own check, so it can be left out.
+- **No mounts are needed on a fresh clone.** The commented `volumes` are only for overriding the model or data.
 - **How the container gets `DATABASE_URL`:** compose builds it from `DB_PASSWORD` in the root `.env`, with the host `db` (the database's service name). The root `.env`'s own `DATABASE_URL` says `localhost`, which only works from your computer, so it is not passed in as it is.
 - **Run the batch job in the container:** `docker compose exec forecast python -m app.jobs.run_forecast` (or `docker compose run --rm forecast python -m app.jobs.run_forecast`). It writes 288 rows to the `forecasts` table and prints the same summary line.
-- The models folder is not in git. Ask Diya for the models zip, and unzip it into `services/forecast/models/`.
-- The processed data is made by steps 1–4 above, or comes from the same hand-over.
 
 ### Loading the champion from the MLflow registry in a container
 
 The default (`folder`) needs no MLflow. Registry mode needs three things:
 
 1. **An image with MLflow in it.** Build it with:
-   `docker build --build-arg WITH_REGISTRY=true -t gridsense-forecast services/forecast`
+   `docker build -f services/forecast/Dockerfile --build-arg WITH_REGISTRY=true -t gridsense-forecast .`
    This adds `requirements-registry.txt` (`mlflow==3.18.0`), which makes the image bigger.
 2. **A shared MLflow server.** Set:
    - `FORECAST_MODEL_SOURCE=registry`
