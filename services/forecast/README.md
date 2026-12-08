@@ -138,6 +138,7 @@ The service in `app/` serves the contract in `contracts/api/forecast.yaml`.
 | `FORECAST_DATA_DIR` | The processed data | `data/processed/forecast` |
 | `FORECAST_MODEL_SOURCE` | `folder`: load `FORECAST_MODEL_VERSION` from `FORECAST_MODEL_DIR`. `registry`: load the **champion** of `gridsense-forecast` from MLflow (see "Model registry") | `folder` |
 | `MLFLOW_TRACKING_URI` | The MLflow store with the registry | `sqlite:///services/forecast/mlflow.db` (local, not in git) |
+| `DATABASE_URL` | The team database (shared name). Optional: nothing uses it yet | empty |
 | `FORECAST_AS_OF` | The service's "now": the forecast time, with a time zone, at 00:00, 06:00, 12:00 or 18:00 India time, e.g. `2024-09-29T00:00+05:30` | Empty = **the last midnight in the data with 24 h of weather**: 30 Sep 2024 00:00 India time |
 
 **Why `FORECAST_AS_OF`:**
@@ -239,6 +240,116 @@ pytest                      # all tests: leak check, predict function, API and b
 pytest tests/test_api.py    # only the API tests
 pytest tests/test_batch.py  # only the batch job tests
 ```
+
+## Running in Docker
+
+The image holds only the code (`app/`, `src/`, `gate.toml`) and the pinned packages in `requirements-api.txt`.
+
+**What is not in the image:**
+- The models and the processed data are not in git, so they are not in the image either.
+- The container reads them from two read-only mounted folders instead.
+- `.env`, `mlflow.db`, `mlruns/`, the tests and the notebooks are kept out by `.dockerignore`.
+
+**Image details:**
+- Base: `python:3.14-slim`; the same Python as the local environment.
+- `torch` is the CPU build, so no GPU libraries are installed.
+- It runs as the non-root user `forecast`, on port **8001**.
+
+### Mounts
+
+| On the host (paths from the repo root) | In the container (read-only) | What it holds |
+|---|---|---|
+| `services/forecast/models` | `/opt/gridsense/services/forecast/models` | `lstm-v1-full/`, `lstm-v1/`, `rolling/*/predictions.npz` |
+| `data/processed/forecast` | `/opt/gridsense/data/processed/forecast` | `forecast_table.csv.gz`, `windows/train.npz`, `windows/test.npz` |
+
+The Dockerfile already sets `FORECAST_MODEL_DIR` and `FORECAST_DATA_DIR` to these two container paths.
+
+### Settings
+
+| Variable | In the container |
+|---|---|
+| `JWT_SECRET` | **Required.** The team's shared secret, at least 16 characters. The image sets `FORECAST_ENV=production`, so the development secret is refused. |
+| `DATABASE_URL` | Optional. Not used yet. |
+| `MLFLOW_TRACKING_URI` | Only for `FORECAST_MODEL_SOURCE=registry` (see below). |
+| `FORECAST_MODEL_SOURCE` | `folder` (default) or `registry`. |
+| `FORECAST_AS_OF` and the other `FORECAST_*` settings | Optional; the same as running it locally. |
+
+### Health check
+
+- `/health` is open.
+- `/ready` needs a token.
+- So the image's `HEALTHCHECK` makes a 1-minute `engineer` token from `JWT_SECRET` inside the container and calls `/ready`.
+- The token is never printed or logged.
+- Loading the model and the data takes a little while, so the check waits 60 s before the first try (`start-period`).
+
+### Build and run it yourself
+
+Run these from the repo root:
+
+```powershell
+docker build -t gridsense-forecast services/forecast
+$secret = python -c "import secrets; print(secrets.token_urlsafe(32))"   # a throwaway secret
+docker run -d --name forecast -p 8001:8001 -e JWT_SECRET=$secret `
+  -v "${PWD}/services/forecast/models:/opt/gridsense/services/forecast/models:ro" `
+  -v "${PWD}/data/processed/forecast:/opt/gridsense/data/processed/forecast:ro" `
+  gridsense-forecast
+```
+
+Then check it:
+
+```powershell
+curl.exe http://127.0.0.1:8001/health
+$op = docker exec forecast python -m app.core.auth --role operator     # a token, made inside the container
+curl.exe -H "Authorization: Bearer $op" http://127.0.0.1:8001/ready
+curl.exe -H "Authorization: Bearer $op" "http://127.0.0.1:8001/api/v1/forecast/F06?horizon=24"
+docker ps --filter name=forecast            # STATUS shows "(healthy)" after the first checks
+docker rm -f forecast                       # stop and remove it
+```
+
+### For Platform: the docker-compose service
+
+Add this under `services:` in the root `docker-compose.yml`:
+
+```yaml
+  forecast:
+    build: ./services/forecast
+    ports:
+      - "8001:8001"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: ${DATABASE_URL:-}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+      FORECAST_MODEL_SOURCE: ${FORECAST_MODEL_SOURCE:-folder}
+    volumes:
+      - ./services/forecast/models:/opt/gridsense/services/forecast/models:ro
+      - ./data/processed/forecast:/opt/gridsense/data/processed/forecast:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; from urllib.request import Request, urlopen; from app.core.auth import create_token; t = create_token('healthcheck', 'engineer', os.environ['JWT_SECRET'], 1); urlopen(Request('http://localhost:8001/ready', headers={'Authorization': 'Bearer ' + t}), timeout=2).close()"]
+      interval: 15s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+```
+
+- The `healthcheck` block repeats the image's own check, so it can be left out.
+- The models folder is not in git. Ask Diya for the models zip, and unzip it into `services/forecast/models/`.
+- The processed data is made by steps 1–4 above, or comes from the same hand-over.
+
+### Loading the champion from the MLflow registry in a container
+
+The default (`folder`) needs no MLflow. Registry mode needs three things:
+
+1. **An image with MLflow in it.** Build it with:
+   `docker build --build-arg WITH_REGISTRY=true -t gridsense-forecast services/forecast`
+   This adds `requirements-registry.txt` (`mlflow==3.18.0`), which makes the image bigger.
+2. **A shared MLflow server.** Set:
+   - `FORECAST_MODEL_SOURCE=registry`
+   - `MLFLOW_TRACKING_URI=http://mlflow:5000` (or wherever the team's MLflow server runs)
+
+   At startup, the service then downloads the version that has the `champion` alias and shows it in `/model-info`.
+3. **Not the local `mlflow.db`.** It stores the model files as Windows paths on this laptop (`mlruns/`), which a Linux container cannot open.
+   - The champion has to be registered on the shared server first: run `python -m app.registry setup` with `MLFLOW_TRACKING_URI` pointing at that server.
+   - Until then, use `folder` mode. It serves the same `lstm-v1-full`.
 
 ## Batch forecast job
 
