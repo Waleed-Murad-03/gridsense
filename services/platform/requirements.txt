@@ -1,1 +1,2 @@
 fastapi[standard]==0.165.2
+psycopg[binary]==3.3.9
