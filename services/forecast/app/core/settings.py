@@ -11,6 +11,7 @@
 | FORECAST_ENV                   | local                                        |
 | FORECAST_MODEL_SOURCE          | folder (registry = load the "champion" alias from MLflow) |
 | MLFLOW_TRACKING_URI            | sqlite:///services/forecast/mlflow.db (the local MLflow store) |
+| DATABASE_URL  (shared team name) | empty (optional; nothing uses it yet)      |
 """
 import os
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ class Settings:
     environment: str
     model_source: str = "folder"
     mlflow_tracking_uri: str = DEFAULT_TRACKING_URI
+    database_url: str | None = None          # optional, not used yet (shared team name)
 
     @classmethod
     def from_env(cls, env=None):
@@ -52,6 +54,7 @@ class Settings:
             environment=env.get("FORECAST_ENV") or "local",
             model_source=(env.get("FORECAST_MODEL_SOURCE") or "folder").strip().lower(),
             mlflow_tracking_uri=env.get("MLFLOW_TRACKING_URI") or DEFAULT_TRACKING_URI,
+            database_url=env.get("DATABASE_URL") or None,
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise SettingsError("JWT_SECRET must be set when FORECAST_ENV is not 'local'")

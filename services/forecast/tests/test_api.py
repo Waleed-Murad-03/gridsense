@@ -227,6 +227,12 @@ def test_secret_comes_from_the_shared_jwt_secret_name():
         Settings.from_env({"FORECAST_JWT_SECRET": SECRET, "FORECAST_ENV": "production"})
 
 
+def test_database_url_is_optional():
+    assert Settings.from_env({}).database_url is None
+    url = "postgresql://user:placeholder@db:5432/gridsense"
+    assert Settings.from_env({"DATABASE_URL": url}).database_url == url
+
+
 # ---------- actuals (measured load for the forecast hours) ----------
 
 ACTUALS = f"{FORECAST}/actuals"
