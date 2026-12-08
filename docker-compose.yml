@@ -27,6 +27,8 @@ services:
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in .env}
     ports:
       - "8000:8000"
+    volumes:
+      - ./data/processed:/data/processed:ro
     depends_on:
       db: { condition: service_healthy }
 
