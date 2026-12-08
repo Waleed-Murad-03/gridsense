@@ -1,0 +1,23 @@
+# The build context is the REPO ROOT (docker build -f services/forecast/Dockerfile .), so the image
+# can hold the processed data too. This file (next to the Dockerfile) is the ignore list for that build:
+# everything is left out except exactly what the API needs. Never in the image: .env, secrets,
+# mlflow.db, mlruns, raw data, tests, notebooks, other models.
+*
+!services/forecast/requirements-api.txt
+!services/forecast/requirements-registry.txt
+!services/forecast/app
+!services/forecast/src
+!services/forecast/gate.toml
+!services/forecast/models/lstm-v1-full/config.json
+!services/forecast/models/lstm-v1-full/scaler.json
+!services/forecast/models/lstm-v1-full/model.pt
+!services/forecast/models/lstm-v1/config.json
+!services/forecast/models/lstm-v1/scaler.json
+!services/forecast/models/lstm-v1/model.pt
+!services/forecast/models/rolling/*/predictions.npz
+!data/processed/forecast/forecast_table.csv.gz
+!data/processed/forecast/scaler.json
+!data/processed/forecast/windows/test.npz
+!data/processed/forecast/windows/train.npz
+**/__pycache__
+**/*.pyc
