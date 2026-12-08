@@ -112,7 +112,6 @@ export function AnomalyInbox() {
     items.find((item) => item.model_version)?.model_version ??
     modelInfoQuery.data?.model_version;
   const runItems = runExcludedByDate ? currentRunQuery.data?.items ?? EMPTY_ITEMS : globalItems;
-  const runId = runItems.find((item) => item.run_id)?.run_id;
   const scoredAt = runItems.find((item) => item.scored_at)?.scored_at;
   const readingsThrough = rankingsQuery.data?.readings_through;
 
@@ -122,21 +121,20 @@ export function AnomalyInbox() {
   }
 
   return (
-    <main className="anomaly-page">
-      <div className="anomaly-shell">
-        <header className="anomaly-header">
-          <a className="anomaly-back-link" href="/">← GridSense</a>
+    <div className="min-h-screen">
+      <header className="bg-esy-dark grid-motif">
+        <div className="container-page py-10">
+          <a className="text-sm text-white/80 hover:text-white" href="/">← GridSense</a>
           <div className="anomaly-heading-row">
-            <div>
-              <p className="anomaly-eyebrow">Anomaly intelligence</p>
-              <h1>Anomaly Inbox</h1>
-              <p className="anomaly-subtitle">
+            <div className="min-w-0">
+              <p className="eyebrow">Anomaly intelligence</p>
+              <h1 className="mt-2 text-4xl font-bold text-white">Anomaly Inbox</h1>
+              <p className="mt-3 max-w-2xl text-white/80">
                 Review ranked picks and random audits, then record inspection outcomes.
               </p>
             </div>
             <div className="anomaly-model-meta" aria-label="Model information">
               <span>Model version {modelVersion ?? (modelInfoQuery.isPending ? "loading…" : "unavailable")}</span>
-              {runId && <span>Run {runId}</span>}
               {rankingsQuery.isSuccess && (
                 <>
                   <span>
@@ -154,9 +152,11 @@ export function AnomalyInbox() {
               {modelInfoQuery.data?.stub && <span className="anomaly-stub-tag">API stub</span>}
             </div>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <section className="anomaly-content">
+      <main className="container-page flex flex-col gap-6 py-8">
+        <div className="card space-y-3 p-4 sm:p-6">
           <AnomalyFilters
             feeders={feederOptions}
             feederId={feederId}
@@ -178,74 +178,74 @@ export function AnomalyInbox() {
               The feeder filter narrows the displayed queue.
             </p>
           </div>
+        </div>
 
-          {modelInfoQuery.isError && (
-            <DegradedState>
-              Model metadata is unavailable. The ranking response may still include a model version or run ID.
-            </DegradedState>
+        {modelInfoQuery.isError && (
+          <DegradedState>
+            Model metadata is unavailable. The ranking response may still include a model version.
+          </DegradedState>
+        )}
+
+        <section className="card min-w-0 p-4 sm:p-6" aria-labelledby="ranking-title">
+          <div className="anomaly-section-title">
+            <h2 id="ranking-title">Inspection queue</h2>
+            <span>
+              {items.length
+                ? feederId
+                  ? `${items.length} of ${globalItems.length} picks · ${feederId}`
+                  : `${items.length} picks`
+                : null}
+            </span>
+          </div>
+          {rankingsQuery.isPending && (
+            <LoadingState label="Loading ranked anomaly scores…" />
           )}
-
-          <section className="anomaly-ranking-panel" aria-labelledby="ranking-title">
-            <div className="anomaly-section-title">
-              <h2 id="ranking-title">Inspection queue</h2>
-              <span>
-                {items.length
-                  ? feederId
-                    ? `${items.length} of ${globalItems.length} picks · ${feederId}`
-                    : `${items.length} picks`
-                  : null}
-              </span>
-            </div>
-            {rankingsQuery.isPending && (
-              <LoadingState label="Loading ranked anomaly scores…" />
-            )}
-            {rankingsQuery.isError && (
-              <ApiErrorState
-                error={rankingsQuery.error}
-                label="anomaly rankings"
-                onRetry={() => void rankingsQuery.refetch()}
+          {rankingsQuery.isError && (
+            <ApiErrorState
+              error={rankingsQuery.error}
+              label="anomaly rankings"
+              onRetry={() => void rankingsQuery.refetch()}
+            />
+          )}
+          {rankingsQuery.isSuccess && items.length === 0 && (
+            <EmptyState>
+              {runExcludedByDate
+                ? `The current ranking has no scores generated on or after ${sinceDate} IST. Clear the date to view the current ranking.`
+                : feederId
+                  ? `No ${feederId} meters are in the current inspection queue.`
+                  : "No anomaly records were returned for any feeder."}
+            </EmptyState>
+          )}
+          {items.length > 0 && (
+            <>
+              <AnomalyRankingTable
+                items={items}
+                selectedMeterId={effectiveSelectedMeterId}
+                onSelect={setSelectedMeterId}
+                feedbackByMeter={feedbackByMeter}
+                missingFeedbackLabel={missingFeedbackLabel}
               />
-            )}
-            {rankingsQuery.isSuccess && items.length === 0 && (
-              <EmptyState>
-                {runExcludedByDate
-                  ? `The current ranking has no scores generated on or after ${sinceDate} IST. Clear the date to view the current ranking.`
-                  : feederId
-                    ? `No ${feederId} meters are in the current inspection queue.`
-                    : "No anomaly records were returned for any feeder."}
-              </EmptyState>
-            )}
-            {items.length > 0 && (
-              <>
-                <AnomalyRankingTable
-                  items={items}
-                  selectedMeterId={effectiveSelectedMeterId}
-                  onSelect={setSelectedMeterId}
-                  feedbackByMeter={feedbackByMeter}
-                  missingFeedbackLabel={missingFeedbackLabel}
+              {feedbackQuery.isError && (
+                <ApiErrorState
+                  error={feedbackQuery.error}
+                  label="saved inspection outcomes"
+                  onRetry={() => void feedbackQuery.refetch()}
                 />
-                {feedbackQuery.isError && (
-                  <ApiErrorState
-                    error={feedbackQuery.error}
-                    label="saved inspection outcomes"
-                    onRetry={() => void feedbackQuery.refetch()}
-                  />
-                )}
-              </>
-            )}
-          </section>
-
-          <MeterDetailPanel
-            meterId={effectiveSelectedMeterId}
-            selectedItem={selectedItem}
-            detail={detailQuery.data}
-            isLoading={detailQuery.isPending}
-            isError={detailQuery.isError}
-            error={detailQuery.error}
-            onRetry={() => void detailQuery.refetch()}
-          />
+              )}
+            </>
+          )}
         </section>
-      </div>
-    </main>
+
+        <MeterDetailPanel
+          meterId={effectiveSelectedMeterId}
+          selectedItem={selectedItem}
+          detail={detailQuery.data}
+          isLoading={detailQuery.isPending}
+          isError={detailQuery.isError}
+          error={detailQuery.error}
+          onRetry={() => void detailQuery.refetch()}
+        />
+      </main>
+    </div>
   );
 }

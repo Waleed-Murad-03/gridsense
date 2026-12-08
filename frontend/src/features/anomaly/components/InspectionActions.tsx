@@ -84,8 +84,8 @@ export function InspectionActions({ meterId }: { meterId: string }) {
             key={outcome}
             className={
               outcome === "confirmed"
-                ? "anomaly-button anomaly-button-primary"
-                : "anomaly-button anomaly-button-secondary"
+                ? "btn-primary disabled:opacity-60"
+                : "btn-secondary disabled:opacity-60"
             }
             type="button"
             disabled={mutation.isPending}
@@ -174,7 +174,7 @@ export function InspectionActions({ meterId }: { meterId: string }) {
               </label>
               <div className="anomaly-dialog-actions">
                 <button
-                  className="anomaly-button anomaly-button-secondary"
+                  className="btn-secondary disabled:opacity-60"
                   type="button"
                   disabled={mutation.isPending}
                   onClick={closeDialog}
@@ -182,7 +182,7 @@ export function InspectionActions({ meterId }: { meterId: string }) {
                   Cancel
                 </button>
                 <button
-                  className="anomaly-button anomaly-button-primary"
+                  className="btn-primary disabled:cursor-wait disabled:opacity-60"
                   type="submit"
                   disabled={mutation.isPending || !inspector.trim() || !inspectedOn}
                 >

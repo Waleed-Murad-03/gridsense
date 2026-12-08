@@ -58,7 +58,7 @@ export function ApiErrorState({
         )}
       </div>
       {onRetry && (
-        <button className="anomaly-button anomaly-button-secondary" onClick={onRetry} type="button">
+        <button className="btn-secondary" onClick={onRetry} type="button">
           Retry
         </button>
       )}

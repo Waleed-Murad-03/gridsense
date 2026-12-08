@@ -49,35 +49,44 @@ export default function KnowledgePage() {
   }
 
   return (
-    <main className="container-page max-w-4xl py-10">
-      <a className="font-medium text-esy-green-dark" href="/">← GridSense modules</a>
-      <h1 className="mt-7 text-4xl font-bold">Knowledge assistant</h1>
-      <p className="mt-2 text-esy-text">Ask about the current GridSense training procedures, guides and service standards.</p>
-      <form className="card mt-7 space-y-4 p-6" onSubmit={submit}>
-        <label htmlFor="kb-question" className="block font-semibold">Your question</label>
-        <textarea id="kb-question" required maxLength={2000} rows={3}
-          placeholder="How much notice is required for a planned outage?"
-          className="w-full rounded-xl border border-esy-border p-3"
-          value={question} onChange={e => setQuestion(e.target.value)} />
-        <button type="submit" className="btn-primary disabled:opacity-60" disabled={busy || !question.trim()}>
-          {busy ? "Searching…" : "Ask question"}
-        </button>
-      </form>
-      <div aria-live="polite" aria-busy={busy}>
-        {error && <p className="card mt-5 p-5" role="alert">{error}</p>}
-        {(answer || partial.text) && <article className="card mt-5 space-y-4 p-6">
-          <h2 className="text-xl font-semibold">{submitted}</h2>
-          {answer?.refused
-            ? <div role="status" className="border-l-4 border-esy-border pl-4">
-                <p className="font-semibold">{answer.answer}</p>
-                <p className="mt-1 text-sm text-esy-muted">{refusalNote(answer.reason)}</p>
-              </div>
-            : <CitedAnswer key={submitted}
-                text={answer?.answer ?? partial.text} citations={answer?.citations ?? partial.citations} />}
-          {answer && <Feedback key={answer.request_id} requestId={answer.request_id} />}
-        </article>}
-      </div>
-      <DocumentUpload />
-    </main>
+    <div className="min-h-screen">
+      <header className="bg-esy-dark grid-motif">
+        <div className="container-page py-10">
+          <a className="text-sm text-white/80 hover:text-white" href="/">← GridSense</a>
+          <h1 className="mt-4 text-4xl font-bold text-white">Knowledge assistant</h1>
+          <p className="mt-3 max-w-2xl text-white/80">Ask about the current GridSense training procedures, guides and service standards.</p>
+        </div>
+      </header>
+
+      <main className="container-page py-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+          <form className="card space-y-4 p-4 sm:p-6" onSubmit={submit}>
+            <label htmlFor="kb-question" className="block text-lg font-semibold text-esy-dark">Your question</label>
+            <textarea id="kb-question" required maxLength={2000} rows={3}
+              placeholder="How much notice is required for a planned outage?"
+              className="w-full resize-y rounded-xl border border-esy-border bg-esy-background p-3 text-sm text-esy-dark"
+              value={question} onChange={e => setQuestion(e.target.value)} />
+            <button type="submit" className="btn-primary disabled:opacity-60" disabled={busy || !question.trim()}>
+              {busy ? "Searching…" : "Ask question"}
+            </button>
+          </form>
+          <div aria-live="polite" aria-busy={busy} className="space-y-4 empty:sr-only">
+            {error && <p className="rounded-xl border border-esy-border border-l-4 border-l-red-600 bg-white p-4 text-sm text-esy-dark" role="alert">{error}</p>}
+            {(answer || partial.text) && <article className="card space-y-4 p-4 sm:p-6">
+              <h2 className="text-xl font-semibold">{submitted}</h2>
+              {answer?.refused
+                ? <div role="status" className="rounded-xl border border-esy-border border-l-4 border-l-esy-muted bg-esy-background p-4">
+                    <p className="font-semibold text-esy-dark">{answer.answer}</p>
+                    <p className="mt-1 text-sm text-esy-text">{refusalNote(answer.reason)}</p>
+                  </div>
+                : <CitedAnswer key={submitted}
+                    text={answer?.answer ?? partial.text} citations={answer?.citations ?? partial.citations} />}
+              {answer && <Feedback key={answer.request_id} requestId={answer.request_id} />}
+            </article>}
+          </div>
+          <DocumentUpload />
+        </div>
+      </main>
+    </div>
   );
 }

@@ -42,12 +42,13 @@ export default function DocumentUpload() {
     }
   }
 
-  return <form className="card mt-5 space-y-3 p-6" onSubmit={submit}>
+  return <form className="card space-y-3 p-4 sm:p-6" onSubmit={submit}>
     <h2 className="text-xl font-semibold">Upload a document</h2>
     <label className="block text-sm" htmlFor="kb-pdf">Repository PDF · up to 16 MiB</label>
     <input id="kb-pdf" type="file" accept="application/pdf,.pdf" disabled={busy}
+      className="block w-full rounded-xl border border-esy-border bg-esy-background text-sm file:mr-3 file:border-0 file:bg-esy-green-light file:px-4 file:py-2.5 file:font-semibold file:text-esy-green-dark"
       onChange={e => { setFile(e.target.files?.[0] ?? null); setStatus(""); }} />
-    <button type="submit" className="btn-secondary" disabled={!file || busy}>
+    <button type="submit" className="btn-secondary disabled:opacity-60" disabled={!file || busy}>
       {busy ? "Indexing…" : "Upload PDF"}
     </button>
     <p role="status">{status}</p>

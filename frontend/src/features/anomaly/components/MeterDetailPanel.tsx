@@ -32,14 +32,14 @@ export function MeterDetailPanel({
 }) {
   if (!meterId) {
     return (
-      <section className="anomaly-detail-panel" aria-label="Meter detail">
+      <section className="card min-w-0 p-4 sm:p-6" aria-label="Meter detail">
         <DegradedState>Select a ranked meter to view its available details.</DegradedState>
       </section>
     );
   }
 
   return (
-    <section className="anomaly-detail-panel" aria-label={`Detail for ${meterId}`}>
+    <section className="card min-w-0 p-4 sm:p-6" aria-label={`Detail for ${meterId}`}>
       {isLoading && <LoadingState label={`Loading detail for ${meterId}…`} />}
       {isError && (
         <ApiErrorState
@@ -52,7 +52,7 @@ export function MeterDetailPanel({
         <>
           <div className="anomaly-detail-heading">
             <div>
-              <p className="anomaly-eyebrow">Selected meter</p>
+              <p className="eyebrow">Selected meter</p>
               <h2>
                 {detail.meter_id} · {detail.category ?? "Category unavailable"} ·{" "}
                 {detail.feeder_id ?? "Feeder unavailable"}
