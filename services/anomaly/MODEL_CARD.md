@@ -17,21 +17,19 @@ See the [evaluation report](docs/evaluation.md) for measured results and
 limits. Outages, short history, incomplete coverage, and inspection
 selection can affect the results.
 
-Check once per successful monthly load. Retrain with at least 20 new eligible
-inspections including five confirmed, or when reviewed evidence supports a
-drift, performance, or process-change trigger. A successful scheduled
-retrain starts a four-week cooldown. Pool eligible historical and new
-inspections. Re-test supervised weights of 0, 0.25, 0.5 and 0.75 on every
-run and keep zero without a supported improvement. Use a separate frozen
-forward check alongside the rolling evaluation. Platform makes the
-promotion decision.
+Load readings and feedback throughout the quarter. At each calendar
+quarter-end, train, evaluate and register one candidate. Estimate the
+supervised blend weight on earlier windows, reserving the later inspection
+holdout from both fitting and weight selection. Record the offline gate in
+the same run. Platform makes the promotion decision, and insufficient
+holdout evidence leaves the champion in place.
 
 The local registry supports a versioned ranking bundle and alias rollback.
 The offline gate compares same-cohort average precision against the peer
 baseline and, when available, a reproduced champion recipe. See the
 [registry and retraining decision](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
 
-The [shadow workflow](README.md#90-day-shadow-period) now implements that
-later phase. It preserves prospective scores for a fixed pair, tracks
-champion-ranked, challenger-only and random-audit inspections, and requires
-both offline and 90-day evidence before promoting an enrolled challenger.
+The [optional shadow workflow](README.md#90-day-shadow-period-optional)
+preserves prospective scores for a fixed pair and tracks champion-ranked,
+challenger-only and random-audit inspections. Routine promotion uses the
+quarterly offline gate.

@@ -116,8 +116,7 @@ def test_local_registry_register_promote_refuse_and_rollback(tmp_path, monkeypat
     assert staged != better
     assert str(alias(client, CHALLENGER).version) == better
     client.set_model_version_tag(MODEL, better, "shadow_required", "true")
-    with pytest.raises(ValueError, match="90-day"):
-        promote(client)
+    client.set_registered_model_tag(MODEL, "shadow_policy", "required")
     from src import shadow
 
     monkeypatch.setenv("ANOMALY_FEEDBACK_DB", str(tmp_path / "feedback.sqlite3"))
@@ -126,8 +125,7 @@ def test_local_registry_register_promote_refuse_and_rollback(tmp_path, monkeypat
     with pytest.raises(ValueError, match="too few inspections"):
         promote(client, shadow_db=tmp_path / "shadow.sqlite3")
     assert str(alias(client, CHAMPION).version) == first
-    monkeypatch.setattr(shadow, "evaluate", lambda *_: {"status": "pass", "reasons": []})
-    assert str(promote(client, shadow_db=tmp_path / "shadow.sqlite3")) == better
+    assert str(promote(client)) == better
     loaded = mlflow.pyfunc.load_model(f"models:/{MODEL}@{CHAMPION}")
     assert loaded.predict(pd.DataFrame({"meter_id": ["M000002"]}))["score"].tolist() == [0.2]
     assert str(rollback(client)) == first

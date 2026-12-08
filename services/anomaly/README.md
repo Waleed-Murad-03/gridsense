@@ -245,7 +245,7 @@ instance with `ANOMALY_SCORE_CSV` and `ANOMALY_HISTORY_CSV` pointing to
 Set `ANOMALY_METER_METADATA_CSV` to the matching meter roster. See the
 [runbook](docs/runbook.md#local-inspection-smoke-test) for local verification.
 
-### Monthly retraining check
+### Quarterly training and offline evaluation
 
 Bootstrap stored monthly partitions from an existing standardized file, then
 standardize each incoming IST month with the same cleaning rules:
@@ -260,36 +260,36 @@ Run the first command only when initializing or rebuilding the partition
 store. The next command atomically replaces that month's readings and
 writes a separate quarantine CSV. A shard must contain one IST calendar
 month. Pass `--standard-readings .local/standard-months` to the existing
-monthly challenger command. On a triggered run, the feature builder uses
+quarterly challenger command. On a quarter-end run, the feature builder uses
 the retained history up to the scoring date and saves the fitted meter
 feature table as `meter_features.csv` in the run bundle. Feeder load, weather and
 quality masks still come from the aligned preparation outputs passed with
 `--prep-dir`. The API history still comes from the prepared readings.
 
-Have the data loader call the command after the month closes and the new
-inputs are available. Pass the loader's actual month-end date.
+Have the data loader call the command after the new inputs are available.
+The scheduled job runs on March 31, June 30, September 30 and December 31 in
+Asia/Kolkata. Other dates return `not_quarter_end`. Pass the load's actual date.
 
 ```powershell
 py src/candidate.py --scheduled --as-of 2024-09-30 --cutoff 2024-08-10 --output-dir .local/challengers --build-history
 ```
 
-The default trigger uses **20 new eligible inspections, including five
-confirmed**, since the last successful run. For the first check, the legacy
-inspection file is the starting corpus. Use `--previous-report` to seed the
-label checkpoint from a prior candidate. A retrain uses the eligible old and
-new inspection results. Same-day duplicates and conflicting outcomes are
-excluded where appropriate, and observations without pre-inspection feature
-snapshots do not count. Override the thresholds with `--min-new-labels` and
-`--min-new-confirmed`.
+Each quarter-end creates and registers one MLflow candidate even if the
+label-growth threshold is unmet. The run immediately evaluates it using a
+time- and meter-disjoint holdout. Holdout labels stay out of supervised
+fitting and blend-weight selection. Where supervised training has too few
+eligible labels, the candidate uses unsupervised scores. If the holdout has
+fewer than five scored positives or five scored negatives, or does not
+cover every labelled holdout meter, the offline gate fails.
 
-The job checks each load month once, serializes concurrent calls and allows
-retries after failures. It enforces a four-week gap between successful
-scheduled retrains. Keep `--schedule-state` on durable storage alongside
-the candidate output. Its default is `monthly-checks.sqlite3` in the output
-directory. The [runbook](docs/runbook.md) shows how to supply reviewed drift,
-performance and process-change evidence and summarizes the Platform gate.
-The repository provides the check command. Platform wires it into the
-monthly loader and retains ownership of promotion.
+The job serializes concurrent calls and supports retries. Keep
+`--schedule-state` on durable storage next to the output. Its default is
+`quarterly-checks.sqlite3`. Scheduled runs automatically compare with the
+registered champion. Their default cutoff is the champion's training date,
+or the preceding quarter-end if there is no registered champion. The run
+logs the immediate offline gate verdict. Platform connects the job to the
+loader and can explicitly promote an eligible candidate as soon as the
+evaluation finishes.
 
 See the [model card](MODEL_CARD.md), [evaluation report](docs/evaluation.md),
 [design decisions](docs/design.md), and [runbook](docs/runbook.md).
@@ -326,16 +326,12 @@ To run the optional local tracking server, use
 `mlflow server --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts --port 5000`
 and set `MLFLOW_TRACKING_URI` to the local server URL in the client shell.
 
-### 90-day shadow period
+### 90-day shadow period (optional)
 
-Use the same persistent `--shadow-db` path, feedback store and tracking URI
-for each invocation. Once a champion exists, pass `--shadow-db` to the
-monthly candidate command. A triggered run registers a version and can start
-a shadow period. During an active period, subsequent runs register new
-versions without changing the pinned pair. The monthly thresholds and
-cooldown still apply. If no evaluation cutoff is supplied, the scheduling
-command uses the current champion's training date. For a manually registered challenger, start the period
-with:
+Shadow testing is available as a separate prospective experiment. Routine
+quarterly promotion uses the offline decision immediately. For optional
+shadow evaluation, use the same persistent local store, feedback database
+and tracking URI throughout the experiment:
 
 ```powershell
 $env:PYTHONPATH = ".;src"
@@ -359,7 +355,8 @@ The two versions use the same date's meter features and unsupervised refit,
 with their stored supervised fits and weights. This measures the difference
 between two versions of the same recipe; changed algorithm recipes need a
 separate evaluation. Each meter contributes at most one outcome. Promotion
-requires 90 elapsed days, enough verified coverage across all three channels,
+with `--shadow-db` additionally requires 90 elapsed days, enough verified
+coverage across all three channels,
 a positive lower 95% paired bootstrap bound for AP gain, an AP gain of at
 least 0.02, preserved confirmed hits at K, and a pass on the offline gate.
 An inconclusive result keeps the champion. MLflow retains every registered
