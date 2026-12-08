@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Decides which test jobs run: a service's tests run only when its folder or API contract changes.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.services.outputs.changes }}
+      frontend: ${{ steps.frontend.outputs.frontend }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: services
+        with:
+          filters: |
+            platform:
+              - services/platform/**
+              - contracts/api/platform.yaml
+              - .github/workflows/ci.yml
+            forecast:
+              - services/forecast/**
+              - contracts/api/forecast.yaml
+              - .github/workflows/ci.yml
+            anomaly:
+              - services/anomaly/**
+              - contracts/api/anomaly.yaml
+              - .github/workflows/ci.yml
+            knowledge:
+              - services/knowledge/**
+              - contracts/api/knowledge.yaml
+              - data/raw/documents/**
+              - .github/workflows/ci.yml
+            agent:
+              - services/agent/**
+              - contracts/api/agent.yaml
+              - .github/workflows/ci.yml
+      - uses: dorny/paths-filter@v3
+        id: frontend
+        with:
+          filters: |
+            frontend:
+              - frontend/**
+              - contracts/api/**
+              - .github/workflows/ci.yml
+
+  service-tests:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    name: ${{ matrix.service }} tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.service == 'forecast' && '3.14' || '3.12' }}
+          cache: pip
+          cache-dependency-path: services/${{ matrix.service }}/requirements*.txt
+      - name: Install dependencies
+        run: |
+          if [ "${{ matrix.service }}" = forecast ]; then
+            # CPU-only torch: the default Linux wheel downloads several GB of CUDA libraries.
+            pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          else
+            pip install -r requirements-dev.txt
+          fi
+      - name: Run tests
+        run: python -m pytest
+
+  frontend-tests:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    name: frontend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
