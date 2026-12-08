@@ -17,11 +17,10 @@ from .retrieval import title
 
 @contextmanager
 def database(settings):
-    conninfo = settings.knowledge_database_url
-    password = {"password": settings.db_password.get_secret_value()} if settings.db_password and not conninfo else {}
+    if not settings.database_url:
+        raise Unavailable("DATABASE_URL is not set.")
     try:
-        with psycopg.connect(conninfo.get_secret_value() if conninfo else "dbname=gridsense",
-                             connect_timeout=4, row_factory=dict_row, **password) as conn:
+        with psycopg.connect(settings.database_url.get_secret_value(), connect_timeout=4, row_factory=dict_row) as conn:
             yield conn
     except psycopg.Error as exc:
         raise Unavailable("Knowledge database unavailable. Check connectivity and the knowledge schema.") from exc

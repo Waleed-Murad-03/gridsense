@@ -1,10 +1,12 @@
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from app.core.security import require_role
 from app.schemas.runs import ComplaintIn, Decision, Run, RunDetail, RunList
 from app.services.run_store import RunNotFound, RunNotPending
 
-router = APIRouter(tags=["agent"])
+# Every agent route needs a logged-in operator (token from the Platform service).
+router = APIRouter(tags=["agent"], dependencies=[Depends(require_role("operator"))])
 
 
 class Briefing(BaseModel):

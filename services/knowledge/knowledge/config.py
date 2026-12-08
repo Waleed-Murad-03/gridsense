@@ -14,12 +14,11 @@ DIMENSIONS = 768
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_ignore_empty=True, extra="ignore")
-    knowledge_database_url: SecretStr | None = None
-    db_password: SecretStr | None = None
+    database_url: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     google_cloud_project: str = ""
-    google_application_credentials: Path | None = None
+    google_credentials_json: SecretStr | None = None  # a service account key, so .env is the only file to share
     knowledge_answer_model: str = "gemini-3.5-flash-lite"
     knowledge_embedding_model: str = "gemini-embedding-2"
     knowledge_rank_model: str = "semantic-ranker-default-005"

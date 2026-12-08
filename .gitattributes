@@ -1,0 +1,2 @@
+# Keep PDFs byte-identical on every OS: git treats these uncompressed PDFs as text and would convert their line endings.
+*.pdf binary

@@ -10,5 +10,7 @@ mlartifacts/
 *.joblib
 *.onnx
 
-# Saved models from src/train.py (outside git)
-models/
+# Saved models from src/train.py (outside git), except the few files the API serves:
+# see models/.gitignore
+models/*
+!models/.gitignore

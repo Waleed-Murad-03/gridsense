@@ -13,6 +13,7 @@ numpy==2.5.5
 torch==2.15.0
 scikit-learn==1.9.1      # the accuracy route refits Ridge (the baseline) at startup
 tzdata==2026.6           # time zone data for India time, also on a slim Linux image
+psycopg[binary]==3.3.9   # batch job writes to PostgreSQL (FORECAST_STORE=postgres); same pin as Platform
 
 # Their dependencies, pinned too
 annotated-doc==0.0.7

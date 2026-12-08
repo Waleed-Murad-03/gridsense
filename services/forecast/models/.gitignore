@@ -1,0 +1,19 @@
+# Only the files the forecast API needs to serve are in git (about 1.2 MB), so the service starts on
+# a fresh clone and in Docker without mounts. Everything else in models/ stays local.
+#   lstm-v1-full  the production model = the MLflow "champion" (forecasts, /model-info)
+#   lstm-v1       the scored model (/model-info, /accuracy?window=test)
+#   rolling/<cut-off>/predictions.npz   saved rolling-origin predictions (/accuracy?window=rolling)
+# Not here: other experiments, rolling model.pt files, training history.
+!/lstm-v1-full/
+!/lstm-v1/
+!/rolling/
+/lstm-v1-full/*
+/lstm-v1/*
+/rolling/*/*
+!/lstm-v1-full/config.json
+!/lstm-v1-full/scaler.json
+!/lstm-v1-full/model.pt
+!/lstm-v1/config.json
+!/lstm-v1/scaler.json
+!/lstm-v1/model.pt
+!/rolling/*/predictions.npz

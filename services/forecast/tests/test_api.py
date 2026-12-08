@@ -216,6 +216,21 @@ def test_ready_fails_clearly_without_the_model():
         assert_error(c.get(FORECAST, headers=auth()), 503, "not_ready")
 
 
+def test_ready_says_model_not_loaded_without_the_model():
+    with TestClient(create_app(_settings(FORECAST_MODEL_DIR="C:/no/such/folder"))) as c:
+        r = c.get("/ready", headers=auth())
+        assert r.status_code == 503 and r.json()["message"].startswith("model not loaded")
+
+
+def test_ready_fails_clearly_without_the_data():
+    with TestClient(create_app(_settings(FORECAST_DATA_DIR="C:/no/such/folder"))) as c:
+        assert c.get("/health").status_code == 200                 # alive, but...
+        r = c.get("/ready", headers=auth())
+        assert_error(r, 503, "not_ready")
+        assert r.json()["checks"]["repository"].startswith("failed: FileNotFoundError")
+        assert_error(c.get(FORECAST, headers=auth()), 503, "not_ready")
+
+
 def test_production_needs_a_real_secret():
     with pytest.raises(SettingsError):
         Settings.from_env({"FORECAST_ENV": "production"})

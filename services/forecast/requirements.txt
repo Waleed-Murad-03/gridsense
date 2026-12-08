@@ -19,4 +19,5 @@ uvicorn==0.55.0
 pydantic==2.14.4
 httpx==0.29.0      # used by FastAPI's TestClient in the tests
 python-dotenv==1.2.4   # lets uvicorn read a local .env file (--env-file .env)
+psycopg[binary]==3.3.9   # batch job writes to PostgreSQL (FORECAST_STORE=postgres); same pin as Platform
 pytest==9.2.0
