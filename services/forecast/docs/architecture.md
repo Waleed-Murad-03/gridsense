@@ -23,7 +23,7 @@ data/processed/forecast/windows/{train,validation,test}.npz + scaler.json
     │  src/train.py, src/evaluate_model.py, src/rolling_origin.py   (runs logged in MLflow)
     │  src/package_models.py
     ▼
-services/forecast/models/lstm-v1/, models/lstm-v1-full/   (model.pt, config.json, scaler.json; not in git)
+services/forecast/models/lstm-v1/, models/lstm-v1-full/   (model.pt, config.json, scaler.json; in git)
     │
     ├──────────────────────────────────────────┐
     ▼                                          ▼

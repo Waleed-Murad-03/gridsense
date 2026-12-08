@@ -5,7 +5,7 @@
 | **Owner** | Diya (Demand Forecasting, deep learning), GridSense capstone |
 | **Versions** | `lstm-v1`: scored; all accuracy below comes from this one. `lstm-v1-full`: production; same settings, trained on all data |
 | **Code** | `services/forecast/src/` (see `README.md` to reproduce) |
-| **Model files** | `services/forecast/models/lstm-v1/` and `models/lstm-v1-full/` (not in git; also logged in MLflow, experiment `gridsense-forecast`) |
+| **Model files** | `services/forecast/models/lstm-v1/` and `models/lstm-v1-full/` (in git, about 0.18 MB each, so the service runs on a fresh clone; also logged in MLflow, experiment `gridsense-forecast`; `lstm-v1-full` = the registry champion) |
 | **Status** | Ready for the FastAPI service; not yet deployed |
 
 ## 1. Purpose and intended use
