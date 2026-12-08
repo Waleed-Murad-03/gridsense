@@ -247,6 +247,25 @@ Set `ANOMALY_METER_METADATA_CSV` to the matching meter roster. See the
 
 ### Monthly retraining check
 
+Bootstrap stored monthly partitions from an existing standardized file, then
+standardize each incoming IST month with the same cleaning rules:
+
+```powershell
+$env:PYTHONPATH = ".;src"
+py src/monthly_readings.py ../../data/processed/anomaly/std/clean_meter_readings.csv.gz .local/standard-months
+py src/02_std_cleaning.py --raw-dir ../../data/raw --meter-file <raw-meter-shard> --month 2024-10 --output-dir .local/standard-months
+```
+
+Run the first command only when initializing or rebuilding the partition
+store. The next command atomically replaces that month's readings and
+writes a separate quarantine CSV. A shard must contain one IST calendar
+month. Pass `--standard-readings .local/standard-months` to the existing
+monthly challenger command. On a triggered run, the feature builder uses
+the retained history up to the scoring date and saves the fitted meter
+feature table as `meter_features.csv` in the run bundle. Feeder load, weather and
+quality masks still come from the aligned preparation outputs passed with
+`--prep-dir`. The API history still comes from the prepared readings.
+
 Have the data loader call the command after the month closes and the new
 inputs are available. Pass the loader's actual month-end date.
 
@@ -274,3 +293,32 @@ monthly loader and retains ownership of promotion.
 
 See the [model card](MODEL_CARD.md), [evaluation report](docs/evaluation.md),
 [design decisions](docs/design.md), and [runbook](docs/runbook.md).
+
+## MLflow
+
+From `services/anomaly`, run the candidate with a shared local SQLite URI
+for both training and registry commands. A development server is optional.
+
+```powershell
+$env:PYTHONPATH = ".;src"
+$env:MLFLOW_TRACKING_URI = 'sqlite:///mlflow.db'
+py -m src.candidate --as-of 2024-09-30 --cutoff 2024-08-10 --output-dir .local/challengers
+py -m src.registry register <training-run-id>
+py -m src.registry status
+py -m src.registry promote
+py -m src.registry rollback
+```
+
+For a subsequent release, pass `--compare-champion <champion-version>` to
+the challenger command and use a later holdout cutoff on or after that
+champion's training date. Review the saved `promotion_evidence` before
+promoting. Promotion checks that the compared version is still champion
+and leaves the alias in place when the offline gate fails. The registered
+pyfunc serves the version's frozen meter ranking and carries the fitted
+bundle. Routine fits keep the existing LOF mode and algorithms. Registry
+operations leave the currently configured API score bundle in place until
+Platform deploys a release. See the [decision record](../../docs/decisions/0008-anomaly-retraining-and-registry.md).
+
+To run the optional local tracking server, use
+`mlflow server --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts --port 5000`
+and set `MLFLOW_TRACKING_URI` to the local server URL in the client shell.

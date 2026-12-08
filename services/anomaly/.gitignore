@@ -1,1 +1,6 @@
 .local/
+mlruns/
+mlartifacts/
+mlflow.db*
+*.joblib
+*.pkl

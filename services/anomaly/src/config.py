@@ -50,6 +50,7 @@ CV_REPEATS = 20
 MODEL_VERSION = "0.1.0"
 
 ANOMALY_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_TRACKING_URI = f"sqlite:///{(ANOMALY_ROOT / 'mlflow.db').as_posix()}"
 REPO_ROOT = ANOMALY_ROOT.parents[1]
 RAW_DIR = REPO_ROOT / "data" / "raw"
 PROCESSED_DIR = REPO_ROOT / "data" / "processed" / "anomaly"

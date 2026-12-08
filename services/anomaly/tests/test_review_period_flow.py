@@ -93,6 +93,16 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
     )
     assert pd.read_csv(prepared / "holidays.csv")["date"].tolist() == ["2024-10-02"]
     assert "spike_vs_own_median" in pd.read_csv(prepared / "quarantine.csv")["reason"].values
+    partitions = tmp_path / "monthly"
+    run_python(
+        tmp_path, str(SOURCE / "02_std_cleaning.py"), "--raw-dir", str(raw),
+        "--output-dir", str(partitions), "--month", "2024-10",
+        "--meter-file", str(raw / "meter_readings" / "meter_readings_raw_2024-10.csv.gz"),
+    )
+    pd.testing.assert_frame_equal(
+        pd.read_csv(standard / "clean_meter_readings.csv.gz"),
+        pd.read_csv(partitions / "2024-10.csv.gz"),
+    )
 
     baseline = tmp_path / "published.csv"
     pd.DataFrame({
@@ -142,7 +152,7 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
         "candidate.main()",
         "--as-of", "2024-10-31", "--cutoff", "2024-10-20",
         "--inspection-capacity", "17",
-        "--standard-readings", str(standard / "clean_meter_readings.csv.gz"),
+        "--standard-readings", str(partitions),
         "--prep-dir", str(prepared), "--metadata-dir", str(raw),
         "--legacy-labels", str(prepared / "inspection_labels.csv"),
         "--tracking-uri", f"sqlite:///{(tmp_path / 'tracking.db').as_posix()}",
@@ -152,6 +162,7 @@ def test_later_period_feedback_training_and_candidate_api(tmp_path, monkeypatch)
     bundle = report_path.parent
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["status"] == "candidate_ready"
+    assert len(pd.read_csv(bundle / "meter_features.csv")) == len(meters)
     assert report["scoring_as_of"] == "2024-10-31"
     assert report["inspection_capacity"] == 17
     for selection in ("blend_selection", "forward_holdout_blend_selection"):
