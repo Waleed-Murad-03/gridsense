@@ -9,6 +9,8 @@
 | FORECAST_AS_OF                 | empty = the last midnight (India time) that has 24 h of weather |
 | JWT_SECRET  (shared team name) | a development-only secret (refused unless FORECAST_ENV=local) |
 | FORECAST_ENV                   | local                                        |
+| FORECAST_MODEL_SOURCE          | folder (registry = load the "champion" alias from MLflow) |
+| MLFLOW_TRACKING_URI            | sqlite:///services/forecast/mlflow.db (the local MLflow store) |
 """
 import os
 from dataclasses import dataclass
@@ -17,6 +19,8 @@ from pathlib import Path
 SERVICE_DIR = Path(__file__).resolve().parents[2]          # services/forecast
 REPO_DIR = SERVICE_DIR.parents[1]
 DEV_JWT_SECRET = "local-development-only-not-a-real-secret"
+MODEL_SOURCES = ("folder", "registry")
+DEFAULT_TRACKING_URI = f"sqlite:///{(SERVICE_DIR / 'mlflow.db').as_posix()}"
 
 
 class SettingsError(ValueError):
@@ -32,6 +36,8 @@ class Settings:
     as_of: str | None
     jwt_secret: str
     environment: str
+    model_source: str = "folder"
+    mlflow_tracking_uri: str = DEFAULT_TRACKING_URI
 
     @classmethod
     def from_env(cls, env=None):
@@ -44,11 +50,16 @@ class Settings:
             as_of=env.get("FORECAST_AS_OF") or None,
             jwt_secret=env.get("JWT_SECRET") or DEV_JWT_SECRET,
             environment=env.get("FORECAST_ENV") or "local",
+            model_source=(env.get("FORECAST_MODEL_SOURCE") or "folder").strip().lower(),
+            mlflow_tracking_uri=env.get("MLFLOW_TRACKING_URI") or DEFAULT_TRACKING_URI,
         )
         if settings.environment != "local" and settings.jwt_secret == DEV_JWT_SECRET:
             raise SettingsError("JWT_SECRET must be set when FORECAST_ENV is not 'local'")
         if len(settings.jwt_secret) < 16:
             raise SettingsError("JWT_SECRET must be at least 16 characters")
+        if settings.model_source not in MODEL_SOURCES:
+            raise SettingsError(f"FORECAST_MODEL_SOURCE must be one of {', '.join(MODEL_SOURCES)}, "
+                                f"not {settings.model_source!r}")
         return settings
 
     @property
