@@ -40,10 +40,3 @@ def test_unknown_route_uses_error_envelope(client):
     body = response.json()
     assert set(body) == {"code", "message", "request_id"}
     assert body["request_id"] == response.headers["X-Request-ID"]
-
-
-def test_pipeline_status_has_contract_shape(client):
-    response = client.get("/api/v1/platform/pipeline-status")
-    assert response.status_code == 200
-    run = response.json()["runs"][0]
-    assert {"run_id", "status", "started", "rows_in", "rows_quarantined"} <= set(run)

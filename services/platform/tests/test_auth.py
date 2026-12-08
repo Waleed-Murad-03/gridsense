@@ -89,3 +89,28 @@ def test_no_demo_password_means_nobody_can_log_in(client, monkeypatch):
 def test_short_secret_is_503(client, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "too-short")
     assert login(client).status_code == 503
+
+
+def auth(client, username):
+    token = login(client, username=username).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_pipeline_status_admin_sees_contract_shape(client):
+    response = client.get(
+        "/api/v1/platform/pipeline-status", headers=auth(client, "admin1")
+    )
+    assert response.status_code == 200
+    run = response.json()["runs"][0]
+    assert {"run_id", "status", "started", "rows_in", "rows_quarantined"} <= set(run)
+
+
+def test_pipeline_status_operator_is_403(client):
+    response = client.get(
+        "/api/v1/platform/pipeline-status", headers=auth(client, "operator1")
+    )
+    assert response.status_code == 403
+
+
+def test_pipeline_status_without_token_is_401(client):
+    assert client.get("/api/v1/platform/pipeline-status").status_code == 401
